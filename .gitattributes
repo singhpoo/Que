@@ -1,0 +1,3 @@
+# Count the driver and clients separately from the benchmark suite.
+# The suite includes standalone runners in several languages and HTML reports.
+benchmarks/** -linguist-detectable
