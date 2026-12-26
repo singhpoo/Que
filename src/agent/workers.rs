@@ -14,6 +14,7 @@ struct Worker {
     agent: Agent,
     offline: bool,
     stopped: bool,
+    metrics: metrics::Mode,
 }
 impl Worker {
     async fn dispose(&mut self) -> Result<()> {
@@ -34,7 +35,11 @@ impl Worker {
         }
         self.pipe.starting_context = None;
         self.tabs.clear();
-        self.agent = Agent::default();
+        self.agent = Agent {
+            return_changes: self.agent.return_changes,
+            pause_window: self.agent.pause_window,
+            ..Agent::default()
+        };
         // Preserve the high watermark, so old refs cannot bind to the next job.
         self.pipe.clear_events();
         Ok(())
@@ -69,6 +74,7 @@ impl Worker {
     }
 
     async fn run(mut self, index: usize, mut request: V) -> (usize, Self, V) {
+        let started = Instant::now();
         let mut result = match timeout(
             Duration::from_secs(15),
             self.batch(request["batch"].as_str().unwrap()),
@@ -92,6 +98,24 @@ impl Worker {
                 json!({"status":"ERROR","reason":"driver_timeout"})
             }
         };
+        let elapsed = started.elapsed();
+        let mode = self.metrics;
+        if mode != metrics::Mode::Off {
+            let batch = request["batch"].take();
+            let measure = move || {
+                result["metrics"] = mode.measure(batch.as_str().unwrap(), &result, elapsed);
+                result
+            };
+            result = if mode == metrics::Mode::Tokens {
+                // Tokenizing one large reply must not stall the browser event
+                // loop for every other worker.
+                tokio::task::spawn_blocking(measure)
+                    .await
+                    .expect("token counter")
+            } else {
+                measure()
+            };
+        }
         result["id"] = request["id"].take();
         result["worker"] = json!(index);
         (index, self, result)
@@ -159,7 +183,14 @@ fn output(mut rx: mpsc::Receiver<V>) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) async fn serve(count: usize, offline: bool, strict: bool) -> Result<()> {
+pub(super) async fn serve(
+    count: usize,
+    offline: bool,
+    strict: bool,
+    metrics: metrics::Mode,
+    changes: bool,
+    pause_window: u32,
+) -> Result<()> {
     if !(1..=MAX_WORKERS).contains(&count) {
         return Err("workers must be between 1 and 16".into());
     }
@@ -180,9 +211,14 @@ pub(super) async fn serve(count: usize, offline: bool, strict: bool) -> Result<(
             Some(Worker {
                 pipe: browser.worker(i, count),
                 tabs: Tabs::new(),
-                agent: Agent::default(),
+                agent: Agent {
+                    return_changes: changes,
+                    pause_window,
+                    ..Agent::default()
+                },
                 offline,
                 stopped: false,
+                metrics,
             })
         })
         .collect();

@@ -1,8 +1,8 @@
 # Que benchmarks
 
-[Interactive comparison](comparison.html) · [Que test guide](../TESTING.md) · [Async sessions](../PARALLEL.md)
+[Interactive comparison](comparison.html) · [Agent decisions and measured usage](decisions/RESULTS.md) · [Que test guide](../TESTING.md) · [Async sessions](../PARALLEL.md)
 
-The benchmarks run scripted tasks on a common Chromium headless shell. They measure driver behavior, task completion and observation volume. Model reasoning and generation time are outside these measurements.
+The scripted benchmarks run on a common Chromium headless shell. They measure driver behavior, task completion and observation volume. Model reasoning and generation time are outside those measurements. The separate [decision benchmark](decisions/README.md) gives an independent agent a fresh browser and an unfamiliar goal. It records the actual command and observation sequence for each driver.
 
 ## Run locally
 

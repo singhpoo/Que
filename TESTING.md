@@ -98,13 +98,38 @@ Check for exactly one matching panel and an empty Name field before resuming. Th
 
 **Wait for the intended transition.** A delayed panel can arrive after the driver has advanced to the next step. Stop the batch at a decision boundary or insert a positive condition before the next input. A click alone does not prove that a save or navigation finished.
 
+## Test a predictable screen
+
+Open the form on the first line of [edit.agent](examples/edit.agent). Then send this batch.
+
+```text
+click Edit;expect-ui panel "Edit customer";expect-ui textbox Name enabled;expect-ui button Save enabled wait 800;fill Name Taylor;click Save;expect status "Saved Taylor"
+```
+
+Verify both `DONE` and the receipt. As a negative test, reload the initial form and omit `expect-ui button Save enabled wait 800`. Save is now an unexpected control. Check for `UI_MISMATCH` and `PAUSE new_ui sent=true remaining=3`. Confirm the field is empty with `get Name`. To abandon the held edit and make a different request in one call, send `replan;get Name`. In strict mode an unmet declaration still makes the process exit nonzero.
+
+Use exact role and name pairs from the live index. Declare only transitions you intend to accept. The [screen contract](NATIVE.md#declare-expected-ui) stops at the first interactive change, including when the expected screen is delivered in stages.
+
 ## Automate the decision
+
+For JavaScript and TypeScript, run `node examples/orders.mjs`. The [Node client](NODE.md) returns parsed queries and delivery state. Use `run` when a decision is expected and `done` for a required success. A [single lookup](CONTROLS.md#find-controls-and-inspect-state) such as `find role switch iname Voices details` includes state even when a fast-changing screen would disappear before a second read.
 
 The [Python example](examples/test_orders.py) uses only the standard library. Its [local fixture](examples/order.html) opens an order review panel and posts a delayed receipt. Run both tests from the source or unpacked archive.
 
 ```sh
 python3 examples/test_orders.py -v
+node examples/orders.mjs
+node --test test/client.test.mjs
 ```
+
+The additional renderer, token and benchmark tests use the development dependencies. Build the [optional tokenizer](NATIVE.md#measure-observations) and run
+
+```sh
+npm ci --ignore-scripts
+QUE_TOKEN_BINARY="$PWD/bin/que-tokens" node --test test/*.test.mjs
+```
+
+Use a recent TypeScript compiler to check the package declarations with `tsc --strict --noEmit --target es2022 --module nodenext --moduleResolution nodenext test/client.types.mts`.
 
 The two tests start independent offline sessions. Both start at `Draft A17` and submit this batch.
 
@@ -179,6 +204,15 @@ cargo test --locked
 python3 -m unittest discover -s test -p '*.py' -v
 python3 examples/test_orders.py -v
 ```
+
+To check the Node client, browser guards and autonomous task graders from the checkout, use Node 22 or later with `CHROMIUM_PATH` set to the test shell.
+
+```sh
+npm ci --ignore-scripts
+npm test
+```
+
+Set `QUE_TOKEN_BINARY` to the absolute path of a [tokenizer build](NATIVE.md#measure-observations) to include the independent encoding cross-check. With a local TypeScript compiler, run `tsc --strict --target es2022 --module nodenext --moduleResolution nodenext --noEmit test/client.types.mts` to verify the declarations.
 
 For the optional widget test, set `QUE_JQUERY_UI` to a jQuery UI directory containing `jquery-ui.min.js`, `jquery-ui.min.css` and `external/jquery/jquery.js`. The test skips if that directory is unavailable. Firefox and WebKit checks require `TEST_PORTABLE=1`, Node.js, matching Playwright Core and browser installations. See [portable engines](ENGINES.md). For CI, count skips separately and fail unexpected pauses. The driver has a 15-second batch deadline. Give the host a longer timeout to report early exits and clean up the child.
 

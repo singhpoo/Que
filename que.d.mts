@@ -1,0 +1,164 @@
+export interface Options {
+  workers?: number
+  executable?: string
+  chromium?: string
+  offline?: boolean
+  strict?: boolean
+  changes?: boolean
+  pauseWindowMs?: number
+  metrics?: boolean | 'tokens'
+  stderr?: 'inherit' | 'ignore'
+}
+
+export interface Hit {
+  id: number
+  name: string
+  role: string
+}
+
+export interface Row extends Hit {
+  parent: number
+  action?: boolean
+  disabled?: boolean
+  focus?: boolean
+  masked?: boolean
+  readonly?: boolean
+  expanded?: string
+  invalid?: string
+  valuenow?: string
+  scroll?: number
+  value?: string
+  checked?: boolean | 'mixed'
+  pressed?: string
+  selected?: string
+  text?: string
+}
+
+export interface Change {
+  step: number
+  scope: 'selected' | 'main'
+  document?: number
+  revision?: number
+  from?: number
+  nodes?: Row[]
+  upsert?: Row[]
+  remove?: number[]
+  splice?: [number, number, number[]]
+  refresh?: string
+  brief?: Record<string, unknown>
+  outline?: boolean
+  viewport?: boolean
+}
+
+export interface Control extends Row {
+  visible: boolean
+  enabled: boolean
+  focused: boolean
+  editable: boolean
+  box: { x: number; y: number; width: number; height: number }
+}
+
+export interface Matches<T extends Hit = Hit> {
+  count: number
+  hits: T[]
+}
+
+export interface FindOptions {
+  role?: string
+  name?: string
+  iname?: string
+  contains?: string
+  label?: string
+  alt?: string
+  title?: string
+  text?: string
+  testid?: string
+  placeholder?: string
+  within?: number
+  nth?: number
+  details?: boolean
+  wait?: number
+  gone?: number
+}
+
+export interface ExpectedUI {
+  role: string
+  name: string
+  enabled?: boolean
+  checked?: boolean
+  pressed?: boolean
+  selected?: boolean
+}
+
+export interface ClickOptions {
+  allowRemounts?: boolean
+  expect?: readonly ExpectedUI[]
+  wait?: number
+}
+
+export interface Metrics {
+  elapsedUs: number
+  commandBytes: number
+  observationBytes: number
+  lines: number
+  rows: number
+  removed: number
+  queries: number
+  snapshots: number
+  images: number
+  encoding?: 'o200k_base'
+  commandTokens?: number
+  observationTokens?: number
+}
+
+export type Query = Matches | Control | { text: string }
+
+interface Packet {
+  worker: number
+  id: number
+  reason: string
+  at?: { step: number; command: string; target?: number | string }
+  mismatch?: { reason: string; id?: number; expected?: Record<string, unknown> }
+  metrics?: Metrics
+  changes?: Change[]
+}
+
+export interface Reply<T = Query> extends Packet {
+  status: 'DONE' | 'PAUSE'
+  remaining: number
+  dispatched: boolean | null
+  inputs: number
+  executed: number
+  images: string[]
+  text: string
+  queries: T[]
+  query?: T
+}
+
+export type Failure = Packet & Partial<Omit<Reply, 'status'>> & { status: 'ERROR' }
+export class QueError extends Error {
+  constructor(message: string, reply?: Reply | Failure, cause?: unknown)
+  readonly reply?: Reply | Failure
+}
+
+export class Que {
+  constructor(options?: Options)
+  run(worker: number, batch: string): Promise<Reply>
+  replan(worker: number, batch: string): Promise<Reply>
+  done(worker: number, batch: string): Promise<Reply & { status: 'DONE' }>
+  open(worker: number, url: string): Promise<Reply>
+  click(
+    worker: number,
+    target: string,
+    options?: Omit<ClickOptions, 'allowRemounts'>,
+  ): Promise<Reply>
+  click(worker: number, target: number, options?: ClickOptions): Promise<Reply>
+  fill(worker: number, target: number | string, value: string): Promise<Reply>
+  set(worker: number, target: number | string, value: number | string): Promise<Reply>
+  key(worker: number, key: string, command?: 'press' | 'keydown' | 'keyup'): Promise<Reply>
+  find(worker: number, filters: FindOptions & { details: true }): Promise<Reply<Matches<Control>>>
+  find(worker: number, filters: FindOptions): Promise<Reply<Matches>>
+  close(): Promise<void>
+}
+
+export function withQue<T>(options: Options, use: (browser: Que) => T | Promise<T>): Promise<T>

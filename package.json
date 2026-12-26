@@ -2,7 +2,36 @@
   "name": "que",
   "private": true,
   "version": "0.1.0",
-  "description": "Optional tooling for Que's browser benchmarks",
+  "description": "Browser automation for AI agents with a typed Node client",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "files": [
+    "bin/que",
+    "que.mjs",
+    "que.d.mts",
+    "view.mjs",
+    "view.d.mts",
+    "que.py",
+    "*.md",
+    "instructions.txt",
+    "examples/*.agent",
+    "examples/*.html",
+    "examples/*.mjs",
+    "examples/*.py",
+    "portable/*.mjs"
+  ],
+  "exports": {
+    ".": {
+      "types": "./que.d.mts",
+      "import": "./que.mjs"
+    },
+    "./view": {
+      "types": "./view.d.mts",
+      "import": "./view.mjs"
+    }
+  },
   "devDependencies": {
     "playwright": "1.64.1",
     "tiktoken": "1.0.22"

@@ -72,11 +72,12 @@ pub(super) fn command(w: &[V]) -> Result<Option<V>> {
             json!({"kind":k,"key":value})
         }
         ("find", args) => {
-            if args.is_empty() || args.len() % 2 != 0 {
-                return Err("find needs filter/value pairs".into());
-            }
             let (args, condition, ms) = match args {
-                [filters @ .., mode, time] if mode == "wait" || mode == "gone" => {
+                [filters @ .., mode, time]
+                    if (mode == "wait" || mode == "gone")
+                        && (filters.len() % 2 == 0
+                            || filters.last().is_some_and(|s| s == "details")) =>
+                {
                     if filters.is_empty() {
                         return Err("find needs a filter before its wait".into());
                     }
@@ -84,14 +85,21 @@ pub(super) fn command(w: &[V]) -> Result<Option<V>> {
                 }
                 _ => (args, V::Null, V::Null),
             };
+            let (args, details) = match args {
+                [args @ .., flag] if flag == "details" && args.len() % 2 == 0 => (args, true),
+                _ => (args, false),
+            };
+            if args.is_empty() || args.len() % 2 != 0 {
+                return Err("find needs filter/value pairs".into());
+            }
             let mut f = json!({});
-            for pair in args.chunks_exact(2) {
+            for pair in args.as_chunks::<2>().0 {
                 let name = pair[0].as_str().ok_or("invalid filter")?;
                 if !f[name].is_null() {
                     return Err("duplicate filter".into());
                 }
                 f[name] = match name {
-                    "name" | "role" | "contains" | "label" | "alt" | "title" | "text"
+                    "name" | "iname" | "role" | "contains" | "label" | "alt" | "title" | "text"
                     | "testid" | "placeholder" => json!(text(&pair[1])),
                     "nth" | "within" if pair[1].is_u64() => pair[1].clone(),
                     _ => return Err("unknown filter or invalid value".into()),
@@ -99,6 +107,9 @@ pub(super) fn command(w: &[V]) -> Result<Option<V>> {
             }
             if condition == "gone" && f["nth"].is_number() {
                 return Err("gone checks all matches, omit nth".into());
+            }
+            if details {
+                f["details"] = json!(true);
             }
             json!({"kind":k, "filters":f,"condition":condition,"ms":ms})
         }
@@ -141,9 +152,20 @@ pub(super) struct Probe<'a> {
     pub step: &'a V,
     initial: Option<View>,
 }
-impl Probe<'_> {
+impl<'a> Probe<'a> {
+    pub fn new(step: &'a V) -> Self {
+        Self {
+            step,
+            initial: None,
+        }
+    }
+
     pub fn checkpoint(&mut self, view: &View, packet: &V) {
-        if self.initial.is_none() && self.step["ms"].is_number() && !packet["patch"].is_null() {
+        if self.initial.is_none()
+            && self.step["ms"].is_number()
+            && !packet["patch"].is_null()
+            && self.step["first_change"] != true
+        {
             self.initial = Some(view.clone());
         }
     }
@@ -154,10 +176,7 @@ pub(super) async fn query(tab: &mut Tab, c: &mut Pipe, s: &V) -> Result<V> {
     let wait = s["kind"] == "wait" || timed_find;
     let start = Instant::now();
     let limit = Duration::from_millis(s["ms"].as_u64().unwrap_or(0).min(10_000));
-    let mut probe = Probe {
-        step: s,
-        initial: None,
-    };
+    let mut probe = Probe::new(s);
     let mut out;
     loop {
         // One renderer call can wait through quiet periods. Every nonempty
@@ -198,7 +217,9 @@ pub(super) async fn query(tab: &mut Tab, c: &mut Pipe, s: &V) -> Result<V> {
                 break;
             }
         }
-        if out["reason"].is_string() {
+        if out["reason"].is_string()
+            || (s["first_change"] == true && out["revision"] != out["from"])
+        {
             break;
         }
         if start.elapsed() >= limit {
@@ -208,17 +229,19 @@ pub(super) async fn query(tab: &mut Tab, c: &mut Pipe, s: &V) -> Result<V> {
             break;
         }
     }
-    if let Some(ref mut old) = probe.initial {
-        if old.doc == tab.view.doc && old.rev != tab.view.rev && out["from"] != old.rev {
-            let mut delta = old.update(tab.view.rows.clone(), ReadMode::Changes, false);
-            delta["revision"] = json!(tab.view.rev);
-            for key in ["reason", "query"] {
-                if !out[key].is_null() {
-                    delta[key] = out[key].take();
-                }
+    if let Some(ref mut old) = probe.initial
+        && old.doc == tab.view.doc
+        && old.rev != tab.view.rev
+        && out["from"] != old.rev
+    {
+        let mut delta = old.update(tab.view.rows.clone(), ReadMode::Changes, false);
+        delta["revision"] = json!(tab.view.rev);
+        for key in ["reason", "query"] {
+            if !out[key].is_null() {
+                delta[key] = out[key].take();
             }
-            out = delta;
         }
+        out = delta;
     }
     Ok(out)
 }
@@ -242,7 +265,7 @@ fn modifier(key: &str) -> u32 {
     }
 }
 impl State {
-    fn modifiers(&self) -> u32 {
+    pub(super) fn modifiers(&self) -> u32 {
         self.held.iter().fold(0, |mask, key| mask | modifier(key))
     }
 }

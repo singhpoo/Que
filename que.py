@@ -19,7 +19,8 @@ class AsyncBrowser:
     No input, continuation or cancellation is sent automatically.
     """
 
-    def __init__(self, workers=4, *, offline=False, strict=False, executable=BINARY, chromium=None, stderr=asyncio.subprocess.DEVNULL):
+    def __init__(self, workers=4, *, offline=False, strict=False, metrics=False, changes=False,
+                 pause_window_ms=0, executable=BINARY, chromium=None, stderr=asyncio.subprocess.DEVNULL):
         if type(workers) is not int or not 1 <= workers <= 16:
             raise ValueError("workers must be an integer from 1 to 16")
         self.workers = workers
@@ -28,6 +29,18 @@ class AsyncBrowser:
             self._cmd.append("--offline")
         if strict:
             self._cmd.append("--strict")
+        if changes:
+            self._cmd.append("--changes")
+        if type(pause_window_ms) is not int or not 0 <= pause_window_ms <= 250:
+            raise ValueError("pause_window_ms must be an integer from 0 to 250")
+        if pause_window_ms:
+            self._cmd.extend(["--pause-window", str(pause_window_ms)])
+        if metrics is True:
+            self._cmd.append("--metrics")
+        elif metrics == "tokens":
+            self._cmd.append("--tokens")
+        elif metrics is not False:
+            raise ValueError("metrics must be True, False or 'tokens'")
         self._chromium = chromium
         if stderr in (asyncio.subprocess.PIPE, asyncio.subprocess.STDOUT):
             raise ValueError("stderr must be a file, None or DEVNULL")

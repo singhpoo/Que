@@ -63,6 +63,8 @@ click 2;fill "First name" "Taylor";click Save;expect status "Saved"
 | `full` | Request a whole-page index again. Oversized documents fall back to the viewport. |
 | `image [ref]` | Return a PNG as an `IMAGE` line with base64 data. Optionally crop to a node. |
 | `click ref`, `hover ref`, `fill ref text` | Use a numeric ID or an exact unique control name. Quote numeric names. |
+| `click ID allow-remounts` | Opt in to a narrow [preflight check](#busy-pages-and-rebuilt-controls) for unrelated, identical button replacements. Numeric reference only. |
+| `expect-ui role name [states] [wait ms]` | Declare a changed row immediately after a click. Repeat for every new control. |
 | `type text`, `press key` | Insert text into the focused control or press a key, for example `press Enter`. |
 | `point x y`, `move x y` | Click or move in viewport CSS pixels. |
 | `drag x y toX toY`, `wheel x y dx dy` | Drag or scroll in CSS pixels. |
@@ -74,10 +76,33 @@ click 2;fill "First name" "Taylor";click Save;expect status "Saved"
 | `row table-ref text` | Return one matching row with an exact cell name. Multiple matches interrupt. |
 | `expect [role] name` | Wait up to two seconds for an exact visible match. A new interactive surface interrupts this wait. |
 | `resume`, `cancel` | Continue or drop the held batch. Send separately. |
+| `replan;new steps` | Discard the unsent tail and try a replacement plan after checking the page revision. |
 | `accept [text]`, `dismiss` | Explicitly handle a native dialog. Inspect the next pause before deciding whether to resume. |
 | `quit` | Close the browser. |
 
 Semantic operations use the isolated DOM for widget clicks and native value setters with input/change events. These events may be untrusted by a site. Changes inside a recognized widget are handled internally. Unexpected new controls trigger a pause. The guard is heuristic, especially on custom widgets. A pause after typing or opening a calendar can leave partial changes. Inspect the field before trying again.
+
+## Declare expected UI
+
+For the local Edit form in `examples/edit.agent`, a known screen can be handled in a single request. The declarations belong to the immediately preceding click. Put the entire batch on one line when using stdin.
+
+```text
+click Edit;expect-ui panel "Edit customer";expect-ui textbox Name enabled;expect-ui button Save enabled wait 800;fill Name Taylor;click Save;expect status "Saved Taylor"
+```
+
+- Declare each changed actionable row by its exact compact role and name. Include new panels, menus and list boxes. Each declaration must match exactly one row in the current index and that row must appear in the change. The original click receiving focus is allowed. Optional state pairs are `enabled` or `disabled`, `checked` or `unchecked`, `pressed` or `unpressed` and `selected` or `unselected`. An absent or mixed checked state cannot satisfy `unchecked`.
+- A click may have one `wait` between 0 and 10,000 ms. The default is an immediate check. The wait ends at the **first interactive change**. A partially loaded panel pauses if controls are missing. Intermediate text updates remain in the transcript.
+- The guard requires a complete main-document index. It declines partial or folded views, child frames, dialogs, alerts and new frame controls. Browser dialogs, navigation and popups retain their own interruption rules. A click on coordinates cannot carry these declarations.
+- A match preserves the delta and runs the next step. A mismatch returns `UI_MISMATCH` and holds the tail. `new_ui` signals a different transition. `ui_mismatch` can also mean no interactive change arrived. A sent trigger has already executed. Inspect the new state before continuing. A mismatch fails `--strict` even after cleanup.
+- Declarations check changed interactive rows and any extra rows you explicitly name. They do not validate arbitrary page text, removals, layout, business rules or later events. Keep consequential choices behind a review and verify the application's receipt. Declarations count toward the 128-instruction parse limit, and do not add executable steps to `remaining`.
+
+## Busy pages and rebuilt controls
+
+If a live timer invalidates the check of a reference click before dispatch, Que can read the change and hit-test the same element in one renderer turn. It verifies the indexed target, document, bounds, visibility and center hit before sending the normal browser input. An overlay, new control or replaced target can still stop the click.
+
+By default, a toolbar that rebuilds its buttons gets fresh references and can interrupt the next action. `click 12 allow-remounts` permits a preflight change only when the target survives and all replaced rows are unfocused buttons with identical indexed data, parents and order apart from their IDs. The old IDs still expire. The delta still reaches the caller. It never authorizes a replacement target, modified label, held modifier, partial view, child frame or post-click transition.
+
+## Read a large page
 
 ### Start with a small sample
 
@@ -132,12 +157,37 @@ Pointer positions and image regions are relative to the selected viewport. An un
 
 ## Interruption policy
 
+The optional `--pause-window MS` setting collects up to one additional visible change before saving a pause. Choose 0 through 250 ms. The default is 0. It applies to a delivered `new_ui` stop in the main document with a pending tail and a usable observation. It skips unexpected declaration mismatches and selected frames. This can catch late status text in the same reply. It never approves the remaining steps. If no change arrives, the pause takes up to the full window longer. For a specific result, use an explicit condition.
+
 - Start with `--strict` for automated tests. Failure pauses such as `effect_timeout` make the eventual exit nonzero even after `cancel`. Ordinary decision pauses (`new_ui`, `held`, `dialog`, `dialog_handled`, `popup`, `navigation`, `state_changed`) can still be handled. Always assert the expected response and outcome.
 - A pause holds subsequent actions even when the triggering click succeeded. `sent=false` indicates that the driver reports the interrupted input as unsent. A `focus_lost` fill may already have fired handlers and reports `sent=null`. After this or `check_unconfirmed`, inspect the result and `cancel`. A `resume` returns `cancel_required`. `sent=null` means dispatch is uncertain. Inspect the changed UI before continuing. A zero remaining count still requires a decision.
 - While paused, only inspection and control commands are allowed. A changed page on resume causes another pause before further input. After navigation, cancel the old batch, request a full view and use references from the new document.
+- Use `replan;get Name` to replace the old tail with one read. Que validates the full replacement before discarding anything. On a changed revision it holds the **replacement** without sending it. A rejected parse preserves the original tail. A native dialog still needs an answer. If Que requires cancellation, such as after lost focus or an unavailable post-click observation, use `cancel` and inspect a fresh view.
 - `DONE` means the steps finished. Use an explicit visible condition to verify the result. A condition already true can match immediately. A timeout or unknown outcome does not roll back an input. Inspect state before retrying a write.
 - Decisions are external. The executable does not contact a model. Use a trusted host to restrict navigation, data, screenshots and writes. Offline mode emulates an offline network and is not an OS sandbox.
 - The reader approximates rendered semantics and can miss transient or delayed UI. Set an explicit condition for delayed changes. Popup attempts interrupt the batch. The transport deadline is 15 seconds per batch. The view limit is 4,096 nodes.
+
+## Measure observations
+
+Add `--metrics` to `--agent` for byte counts, elapsed microseconds, line and row counts, removals, snapshots, queries and image counts. The CLI emits a `METRICS` JSON line before the terminal marker on completed observations. The JSON worker protocol places the counts under `metrics`. Protocol rejections can omit them.
+
+For exact local token counts of text, build a second binary from this directory.
+
+```sh
+cargo build --locked --release --features tokens
+cp target/release/que bin/que-tokens
+bin/que-tokens --agent --tokens --offline --script examples/receipt.agent </dev/null
+```
+
+`--tokens` adds `encoding`, `commandTokens` and `observationTokens` using `o200k_base` with special-looking strings treated as ordinary text. The default build omits the vocabulary. No prompt or observation is sent to a tokenizer service.
+
+| Field | Boundary |
+| --- | --- |
+| `commandBytes`, `commandTokens` | Batch text received by Que, including any literals |
+| `observationBytes`, `observationTokens` | Compact response `text` with internal newlines, including `QUERY`, `UI_MISMATCH` and `IMAGE` markers |
+| `elapsedUs` | Driver work through response construction, before token counting, serialization and transport. A worker's first call can include context setup |
+
+Counts exclude base64 data, duplicate structured changes, status fields, JSON framing and any host prompt. Compare the actual model-facing payload separately if the host reformats it. For model usage, track cached input, uncached input, output and calls from the model provider. A smaller response can still cost more model time if a task needs extra decisions.
 
 ## Diagnostics
 

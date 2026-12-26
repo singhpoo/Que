@@ -48,7 +48,7 @@ function changedElsewhere(scope) {
   return candidates().some((el) => !guard.has(el) && !scope.contains(el))
 }
 function safePoint(el) {
-  if (!visible(el) || el.matches(':disabled,[aria-disabled=true]')) return false
+  if (!visible(el) || disabled(el)) return false
   el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   const b = el.getBoundingClientRect()
   return el.contains(

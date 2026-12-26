@@ -65,12 +65,15 @@ impl Log {
         let (channel, row) = match msg["method"].as_str() {
             Some("Network.requestWillBeSent") => {
                 let req = &p["request"];
-                let method = match req["method"].as_str() {
-                    Some(
-                        m @ ("GET" | "HEAD" | "POST" | "PUT" | "DELETE" | "OPTIONS" | "PATCH"),
-                    ) => m,
-                    _ => "OTHER",
-                };
+                let method = req["method"]
+                    .as_str()
+                    .filter(|m| {
+                        matches!(
+                            *m,
+                            "GET" | "HEAD" | "POST" | "PUT" | "DELETE" | "OPTIONS" | "PATCH"
+                        )
+                    })
+                    .unwrap_or("OTHER");
                 (
                     "network",
                     json!({"event":"request","id":request_id(),"method":method,
@@ -174,7 +177,13 @@ mod tests {
         log.record(&json!({"sessionId":"a","method":"Network.requestWillBeSent","params":{
             "requestId":"1","request":{"url":"https://user:secret@example.com:80/secret?key=secret#secret",
             "method":"POST","postData":"secret","headers":{"Authorization":"secret"}}}}));
+        log.record(
+            &json!({"sessionId":"a","method":"Network.requestWillBeSent",
+            "params":{"request":{"method":"secret"}}}),
+        );
         let body = log.drain("a", "network");
+        assert_eq!(body["events"][0]["method"], "POST");
+        assert_eq!(body["events"][1]["method"], "OTHER");
         assert_eq!(body["events"][0]["origin"], "https://example.com:80");
         assert!(!body.to_string().contains("secret"));
         assert_eq!(origin(&json!("data:text/plain,secret")), "opaque");

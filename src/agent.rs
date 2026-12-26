@@ -1,5 +1,7 @@
 use super::*;
 use std::collections::VecDeque;
+mod expected;
+mod metrics;
 type Tabs = HashMap<u64, Tab>;
 
 // A deliberately partial, unordered starting point for known tasks. The
@@ -171,16 +173,20 @@ fn parse(src: &str) -> Result<VecDeque<V>> {
     let mut rest = src;
     let mut words = vec![];
     let mut steps = VecDeque::new();
+    let mut declarations = 0;
     loop {
         rest = rest.trim_start_matches([' ', '\t', '\r']);
         if rest.is_empty() || rest.starts_with([';', '\n']) {
             if !words.is_empty() {
-                if words[0] == "form" {
+                if words[0] == "expect-ui" {
+                    expected::attach(steps.back_mut(), &words[1..])?;
+                    declarations += 1;
+                } else if words[0] == "form" {
                     if words.len() < 3 || words.len() % 2 == 0 {
                         return Err("form requires ref text pairs".into());
                     }
                     let count = (words.len() - 1) / 2;
-                    for (i, pair) in words[1..].chunks_exact(2).enumerate() {
+                    for (i, pair) in words[1..].as_chunks::<2>().0.iter().enumerate() {
                         let mut fill = json!({"kind":"fill","ref":pair[0],"text":text(&pair[1])});
                         if i == 0 {
                             fill["form_count"] = json!(count);
@@ -191,7 +197,7 @@ fn parse(src: &str) -> Result<VecDeque<V>> {
                     steps.push_back(command(&words)?);
                 }
                 words.clear();
-                if steps.len() > 128 {
+                if steps.len() + declarations > 128 {
                     return Err("too many commands".into());
                 }
             }
@@ -227,6 +233,9 @@ fn parse(src: &str) -> Result<VecDeque<V>> {
     }
     for (i, s) in steps.iter().enumerate() {
         match s["kind"].as_str().unwrap() {
+            "replan" if i != 0 || steps.len() == 1 => {
+                return Err("start replan with a replacement batch".into());
+            }
             "tabs" | "tab" | "newtab" | "closetab" | "frames" | "frame" if steps.len() != 1 => {
                 return Err("send context commands separately".into());
             }
@@ -288,11 +297,17 @@ fn command(w: &[V]) -> Result<V> {
             }
             step
         }
-        ("observe" | "full" | "image" | "resume" | "cancel" | "dismiss" | "accept", []) => {
+        (
+            "observe" | "full" | "image" | "resume" | "replan" | "cancel" | "dismiss" | "accept",
+            [],
+        ) => {
             json!({"kind":k})
         }
         ("accept", [s]) => json!({"kind":k,"text":text(s)}),
         ("image" | "click" | "hover", [r]) => json!({"kind":k,"ref":r}),
+        ("click", [r, opt]) if r.as_u64().is_some_and(|id| id > 0) && opt == "allow-remounts" => {
+            json!({"kind":k, "ref":r, "allow_remounts":true})
+        }
         ("fill" | "choose" | "date" | "select" | "set" | "row", [r, s]) => {
             json!({"kind":k,"ref":r,"text":text(s)})
         }
@@ -404,6 +419,8 @@ pub(super) struct Agent {
     need_full: bool,
     cancel_only: bool,
     pub(super) clip: V,
+    return_changes: bool,
+    pause_window: u32,
     #[cfg(feature = "diagnostics")]
     pub(super) benchmark: bool,
     #[cfg(feature = "diagnostics")]
@@ -432,10 +449,46 @@ async fn send(c: &mut Pipe, tabs: &mut Tabs, key: u64, mut q: V) -> Result<V> {
     q["tab"] = json!(key);
     dispatch(c, tabs, &q).await
 }
-fn record(lines: &mut Vec<String>, change: &V) {
-    let s = compact(change);
-    if !s.is_empty() {
-        lines.push(s)
+// The compact text is always the model-facing transcript. A host can also
+// request the same ordered row patches without parsing page-controlled text.
+struct Transcript {
+    text: Vec<String>,
+    changes: Option<Vec<V>>,
+    step: usize,
+}
+impl Transcript {
+    fn push(&mut self, line: String) {
+        self.text.push(line);
+    }
+
+    fn rows(&mut self, delta: &V, scope: &str) {
+        let Some(changes) = &mut self.changes else {
+            return;
+        };
+        if !["nodes", "upsert", "remove", "splice", "refresh", "brief"]
+            .iter()
+            .any(|k| !delta[*k].is_null())
+        {
+            return;
+        }
+        let mut change = json!({"step":self.step, "scope":scope});
+        for key in [
+            "document", "revision", "from", "nodes", "upsert", "remove", "splice", "refresh",
+            "brief", "outline", "viewport",
+        ] {
+            if !delta[key].is_null() {
+                change[key] = delta[key].clone()
+            }
+        }
+        changes.push(change);
+    }
+
+    fn record(&mut self, change: &V) {
+        self.rows(change, "selected");
+        let text = compact(change);
+        if !text.is_empty() {
+            self.text.push(text)
+        }
     }
 }
 
@@ -444,12 +497,13 @@ impl Agent {
         &mut self,
         c: &mut Pipe,
         key: u64,
-        lines: &mut Vec<String>,
+        lines: &mut Transcript,
         after: bool,
     ) -> Option<String> {
         match self.windows.preview_main(c, key, after).await {
             Ok(delta) => {
                 if !delta.is_null() {
+                    lines.rows(&delta, "main");
                     let text = compact(&delta);
                     if !text.is_empty() {
                         lines.push(format!("MAIN {}", json!(text)));
@@ -498,7 +552,11 @@ impl Agent {
         {
             return Err("unsupported benchmark command".into());
         }
-        let mut lines = vec![];
+        let mut lines = Transcript {
+            text: vec![],
+            changes: self.return_changes.then(Vec::new),
+            step: 1,
+        };
         let mut images = vec![];
         let mut executed = 0usize;
         let mut inputs = 0usize;
@@ -509,7 +567,10 @@ impl Agent {
         let tab = tabs.get(&key).ok_or("unknown tab")?;
         let dialog = c.has_dialog(&tab.session);
         let first = batch[0]["kind"].as_str().unwrap();
-        let resuming = first == "resume";
+        let mut location = (1, first.to_owned(), V::Null);
+        let mut mismatch = None;
+        let replacing = first == "replan";
+        let resuming = first == "resume" || replacing;
         let inspection = batch.iter().all(|s| {
             matches!(
                 s["kind"].as_str(),
@@ -546,7 +607,7 @@ impl Agent {
                 batch.clear();
             }
             reason = "dialog".to_owned();
-            record(&mut lines, &json!({"dialog":c.dialog(&tab.session)}));
+            lines.record(&json!({"dialog":c.dialog(&tab.session)}));
         } else if context_command {
             if self.pending.is_some() && !inspection {
                 return Err("paused: resume or cancel first".into());
@@ -558,7 +619,7 @@ impl Agent {
             if change["nodes"].is_array() {
                 self.need_full = false;
             }
-            record(&mut lines, &change);
+            lines.record(&change);
             if let Some(r) = change["reason"].as_str() {
                 reason = r.to_owned();
             }
@@ -570,26 +631,33 @@ impl Agent {
             let q = json!({"op":"dialog","accept":first=="accept","text":batch[0]["text"]});
             let r = send(c, tabs, key, q).await?;
             self.need_full |= r["refresh"].is_string();
-            record(&mut lines, &r);
+            lines.record(&r);
             reason = r["reason"].as_str().unwrap_or("dialog_handled").to_owned();
             batch = self.pending.take().map(|p| p.2).unwrap_or_default();
         } else if first == "cancel" {
             self.pending.take().ok_or("nothing paused")?;
             self.cancel_only = false;
             batch.clear();
-        } else if first == "resume" && self.cancel_only {
+        } else if resuming && self.cancel_only {
             reason = "cancel_required".to_owned();
             dispatched = V::Null;
             batch.clear();
-        } else if first == "resume" {
+        } else if resuming {
             let &(doc, rev, _) = self.pending.as_ref().ok_or("nothing paused")?;
             if self.need_full {
                 return Err("cancel and request full after navigation".into());
             }
             let r = send(c, tabs, key, json!({"op":"observe"})).await?;
-            batch = self.pending.take().unwrap().2;
+            let prior = self.pending.take().unwrap();
+            if replacing {
+                // Parsing and the revision check happen before throwing away
+                // the original plan. Its unsent steps never enter this batch.
+                batch.pop_front();
+            } else {
+                batch = prior.2;
+            }
             if r["document"] != doc || r["revision"] != rev || r["reason"].is_string() {
-                record(&mut lines, &r);
+                lines.record(&r);
                 self.need_full |= r["refresh"].is_string();
                 reason = r["reason"].as_str().unwrap_or("state_changed").to_owned();
             }
@@ -599,14 +667,20 @@ impl Agent {
         while reason.is_empty() && !batch.is_empty() {
             dispatched = V::Bool(false);
             let mut s = batch[0].clone();
-            let k = s["kind"].as_str().unwrap().to_owned();
+            location.0 = executed + 1;
+            lines.step = location.0;
+            location.1.clear();
+            location.1.push_str(s["kind"].as_str().unwrap());
+            // Keep only the requested reference, never typed values or URLs.
+            location.2 = s["ref"].clone();
+            let k = &location.1;
             if matches!(k.as_str(), "network" | "console") {
-                lines.push(diagnostics::read(c, &tabs[&key].session, &k).await?);
+                lines.push(diagnostics::read(c, &tabs[&key].session, k).await?);
                 batch.pop_front();
                 executed += 1;
                 continue;
             }
-            let input = controls::is_input(&k)
+            let input = controls::is_input(k)
                 || matches!(
                     k.as_str(),
                     "click"
@@ -638,8 +712,10 @@ impl Agent {
             if executed == 0 && input && !resuming && tabs[&key].view.initialized && !self.need_full
             {
                 let prior = send(c, tabs, key, json!({"op":"observe"})).await?;
-                record(&mut lines, &prior);
-                if let Some(cause) = prior["reason"].as_str() {
+                lines.record(&prior);
+                if let Some(cause) = prior["reason"].as_str()
+                    && !tabs[&key].permits_remount(&s, &prior)
+                {
                     self.need_full |= prior["refresh"].is_string();
                     reason = cause.to_owned();
                     break;
@@ -695,6 +771,14 @@ impl Agent {
                 reason = e.to_string();
                 break;
             }
+            let trigger = s.get("expected_ui").and_then(|_| {
+                v.positions
+                    .get(&s["ref"].as_u64()?)
+                    .map(|&i| v.rows[i].clone())
+            });
+            let previous_focus = trigger
+                .as_ref()
+                .and_then(|_| v.rows.iter().find(|row| row["focus"] == true).cloned());
             let call = match k.as_str() {
                 "find" | "get" | "text" | "wait" => json!({"op":"query","step":s}),
                 "back" | "forward" | "reload" | "url" | "title" | "downloads" => {
@@ -728,7 +812,7 @@ impl Agent {
                         reason = msg;
                         if let Ok(delta) = send(c, tabs, key, json!({"op":"observe"})).await {
                             self.need_full |= delta["refresh"].is_string();
-                            record(&mut lines, &delta);
+                            lines.record(&delta);
                         }
                         break;
                     }
@@ -796,15 +880,43 @@ impl Agent {
                 images.push(r["data"].take());
                 lines.push("IMAGE".to_owned());
             }
+            if let Some(ms) = s["ui_wait"].as_u64()
+                && r["dispatched"] == true
+                && r["reason"].is_null()
+                && expected::wait(c, tabs, key, &mut r, &mut lines, ms)
+                    .await
+                    .is_err()
+            {
+                // The click already happened. Do not offer to replay it.
+                self.cancel_only = true;
+                self.need_full = true;
+                r["reason"] = json!("post_click_unavailable");
+            }
+            if let Some(spec) = s.get("expected_ui")
+                && r["dispatched"] == true
+                && (r["reason"].is_null() || r["reason"] == "new_ui")
+            {
+                let tab = &tabs[&key];
+                match expected::check(spec, trigger.as_ref(), previous_focus.as_ref(), tab, &r) {
+                    Ok(()) => r["reason"] = V::Null,
+                    Err(detail) => {
+                        lines.push(format!("UI_MISMATCH {detail}"));
+                        mismatch = Some(detail);
+                        if r["reason"].is_null() {
+                            r["reason"] = json!("ui_mismatch");
+                        }
+                    }
+                }
+            }
             remember(&mut tabs.get_mut(&key).unwrap().view, &r);
-            record(&mut lines, &r);
+            lines.record(&r);
             if k == "row" && r["reason"].is_null() {
                 let view = &tabs[&key].view;
                 match table_row(view, &s) {
                     Ok(nodes) => {
                         let update = json!({"upsert":nodes});
                         remember(&mut tabs.get_mut(&key).unwrap().view, &update);
-                        record(&mut lines, &update);
+                        lines.record(&update);
                     }
                     Err(msg) => {
                         reason = msg.to_owned();
@@ -831,7 +943,7 @@ impl Agent {
                     // covers property changes that have no DOM event.
                     r = send(c, tabs, key, json!({"op":"observe","wait":80})).await?;
                     self.need_full |= r["refresh"].is_string();
-                    record(&mut lines, &r);
+                    lines.record(&r);
                 }
                 if !reason.is_empty() {
                     break;
@@ -842,7 +954,7 @@ impl Agent {
                 dispatched = V::Null;
                 reason = "focus_lost".to_owned();
                 let delta = send(c, tabs, key, json!({"op":"observe"})).await?;
-                record(&mut lines, &delta);
+                lines.record(&delta);
                 self.need_full |= delta["refresh"].is_string();
                 break;
             }
@@ -883,6 +995,37 @@ impl Agent {
                 }
             }
         }
+        // A newly mounted surface may populate a status on its first paint.
+        // Collect at most one more visible change *before* saving the revision.
+        // This cannot authorize any input, or erase the initial interruption.
+        if self.pause_window > 0
+            && reason == "new_ui"
+            && dispatched == true
+            && !batch.is_empty()
+            && self.pending.is_none()
+            && !self.cancel_only
+            && !self.need_full
+            && mismatch.is_none()
+            && tabs[&key].frame.is_none()
+        {
+            let read = json!({"op":"query","step":{"kind":"wait","condition":"time",
+                "first_change":true, "ms":self.pause_window}});
+            match send(c, tabs, key, read).await {
+                Ok(delta) => {
+                    self.need_full |= delta["refresh"].is_string();
+                    if let Some(cause) = delta["reason"].as_str() {
+                        reason = cause.to_owned();
+                    }
+                    remember(&mut tabs.get_mut(&key).unwrap().view, &delta);
+                    lines.record(&delta);
+                }
+                Err(_) => {
+                    self.cancel_only = true;
+                    self.need_full = true;
+                    reason = "observation_unavailable".into();
+                }
+            }
+        }
         if !reason.is_empty() && !unknown && self.pending.is_none() {
             let v = &tabs[&self.windows.active.unwrap_or(key)].view;
             self.pending = Some((v.doc, v.rev, batch));
@@ -898,10 +1041,21 @@ impl Agent {
         } else {
             "DONE"
         };
-        Ok(
-            json!({"status":status,"reason":reason,"remaining":left,"executed":executed,"inputs":inputs,
-            "dispatched":dispatched,"text":lines.join("\n"),"images":images,"outcome":outcome.take()}),
-        )
+        let mut reply = json!({"status":status,"reason":reason,"remaining":left,"executed":executed,"inputs":inputs,
+            "dispatched":dispatched,"text":lines.text.join("\n"),"images":images,"outcome":outcome.take()});
+        if let Some(changes) = lines.changes {
+            reply["changes"] = V::Array(changes);
+        }
+        if status != "DONE" {
+            reply["at"] = json!({"step":location.0,"command":location.1});
+            if !location.2.is_null() {
+                reply["at"]["target"] = location.2;
+            }
+        }
+        if let Some(detail) = mismatch {
+            reply["mismatch"] = detail;
+        }
+        Ok(reply)
     }
 }
 
@@ -909,6 +1063,7 @@ mod workers;
 
 fn failed_reply(r: &V, strict: bool) -> bool {
     r["status"] == "ERROR"
+        || (strict && r["mismatch"].is_object())
         || (strict
             && r["status"] == "PAUSE"
             && !matches!(
@@ -928,13 +1083,29 @@ fn failed_reply(r: &V, strict: bool) -> bool {
 pub(super) async fn cli() -> Result<()> {
     let mut offline = false;
     let mut strict = false;
+    let mut metrics = metrics::Mode::Off;
     let mut script = None;
     let mut worker_count = None;
+    let mut changes = false;
+    let mut pause_window = 0;
     let mut args = std::env::args().skip(2);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--offline" => offline = true,
             "--strict" => strict = true,
+            "--changes" => changes = true,
+            "--pause-window" => {
+                pause_window = args.next().ok_or("missing pause window")?.parse::<u32>()?;
+                if pause_window > 250 {
+                    return Err("pause window must be 0..250 ms".into());
+                }
+            }
+            "--metrics" => {
+                if metrics == metrics::Mode::Off {
+                    metrics = metrics::Mode::Bytes
+                }
+            }
+            "--tokens" => metrics = metrics::Mode::Tokens,
             "--workers" if worker_count.is_none() => {
                 worker_count = Some(
                     args.next()
@@ -949,23 +1120,30 @@ pub(super) async fn cli() -> Result<()> {
             }
             "--help" => {
                 println!(
-                    "CHROMIUM_PATH=/path/to/chromium que --agent [--offline] [--strict] [--script FILE | --workers N]\nOne batch per line. Separate steps with ; or use a multiline script file.\n--workers N (1..16) uses JSON lines with worker, id, batch. Use reset between independent jobs.\nopen URL [dom] [viewport|outline|brief] | observe | full | text ref | image [ref] | click ref | hover ref | fill ref text | type text | press key\npoint x y | move x y | drag x y x2 y2 | wheel x y dx dy | expect [role] name\nform ref text ... | date ref YYYY-MM-DD | choose ref query | set ref number | select ref label | row ref text\nresume | cancel | accept [text] | dismiss | quit\ntabs | newtab | tab N | closetab | frames [ending suffix] | frame N|main\nfind filters [wait ms | gone ms] | get ref | wait condition | down | up | dblclick | rightclick | focus | blur | check | uncheck | selecttext | keydown | keyup\nback | forward | reload | url | title | upload ref filename | downloads [filename] | image x y width height | network | console"
+                    "CHROMIUM_PATH=/path/to/chromium que --agent [--offline] [--strict] [--metrics | --tokens] [--pause-window MS] [--script FILE | --workers N [--changes]]\nOne batch per line. Separate steps with ; or use a multiline script file.\n--workers N (1..16) uses JSON lines with worker, id, batch. Add --changes for ordered row patches. Use reset between independent jobs.\n--metrics counts bytes, rows and time. --tokens adds o200k_base counts (build with --features tokens).\nopen URL [dom] [viewport|outline|brief] | observe | full | text ref | image [ref] | click ref [allow-remounts] | hover ref | fill ref text | type text | press key\npoint x y | move x y | drag x y x2 y2 | wheel x y dx dy | expect [role] name | click ref;expect-ui role name [states] [wait ms]\nform ref text ... | date ref YYYY-MM-DD | choose ref query | set ref number | select ref label | row ref text\nresume | cancel | replan;replacement | accept [text] | dismiss | quit\ntabs | newtab | tab N | closetab | frames [ending suffix] | frame N|main\nfind filters [details] [wait ms | gone ms] | get ref | wait condition | down | up | dblclick | rightclick | focus | blur | check | uncheck | selecttext | keydown | keyup\nback | forward | reload | url | title | upload ref filename | downloads [filename] | image x y width height | network | console"
                 );
                 return Ok(());
             }
             _ => return Err("unknown option, see --agent --help".into()),
         }
     }
+    metrics.check()?;
     if let Some(count) = worker_count {
         if script.is_some() {
             return Err("use JSON lines instead of --script with --workers".into());
         }
-        return workers::serve(count, offline, strict).await;
+        return workers::serve(count, offline, strict, metrics, changes, pause_window).await;
+    }
+    if changes {
+        return Err("--changes requires --workers".into());
     }
     let mut c = Pipe::spawn(&std::env::var("CHROMIUM_PATH").map_err(|_| "set CHROMIUM_PATH")?)?;
     let mut tabs = HashMap::new();
     c.next_ref = Some(0);
-    let mut agent = Agent::default();
+    let mut agent = Agent {
+        pause_window,
+        ..Agent::default()
+    };
     timeout(
         Duration::from_secs(15),
         send(
@@ -987,6 +1165,7 @@ pub(super) async fn cli() -> Result<()> {
             continue;
         }
         let key = agent.windows.active.unwrap_or(1);
+        let started = Instant::now();
         let result = timeout(
             Duration::from_secs(15),
             agent.run(&mut c, &mut tabs, key, &src),
@@ -1003,6 +1182,7 @@ pub(super) async fn cli() -> Result<()> {
                 failed = true
             }
             Ok(Ok(r)) => {
+                let elapsed = started.elapsed();
                 failed |= failed_reply(&r, strict);
                 let mut imgs = r["images"].as_array().unwrap().iter();
                 for s in r["text"].as_str().unwrap().lines() {
@@ -1011,6 +1191,9 @@ pub(super) async fn cli() -> Result<()> {
                     } else {
                         println!("{s}")
                     }
+                }
+                if metrics != metrics::Mode::Off {
+                    println!("METRICS {}", metrics.measure(&src, &r, elapsed));
                 }
                 match r["status"].as_str().unwrap() {
                     "DONE" => println!("DONE"),

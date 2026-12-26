@@ -11,6 +11,7 @@ find label "Account number"
 find placeholder "Enter an address"
 find testid submit-order
 find role button name Submit wait 3000
+find role switch iname Voices details wait 1000
 find role dialog name Review gone 3000
 get 21
 ```
@@ -20,6 +21,7 @@ get 21
 | Filter | Match |
 |---|---|
 | `role`, `name` | Exact compact role or name |
+| `iname` | Exact name ignoring letter case |
 | `contains` | Case-insensitive substring of the name |
 | `text` | Exact normalized rendered text |
 | `label` | Associated label, ARIA label or resolved ARIA label reference |
@@ -34,7 +36,9 @@ QUERY {"count":1,"hits":[{"id":21,"name":"Save","role":"button"}]}
 DONE
 ```
 
-Append `wait ms` to wait for a hit, including the requested `nth` if present. Append `gone ms` to wait for zero matches. Omit `nth` for `gone`. A viewport-only index cannot prove absence. Timed finds accept 0 through 10,000 ms. They wake on mutations and periodically check properties that can change without an event.
+Append `details` after the filter pairs to include the same state as `get` for each hit. Matching and inspection happen in the same renderer read. This is useful for a short countdown or a menu that replaces its controls. A switch can take its name from nested visible text. A decorative child marked `aria-hidden="true"` is excluded. Explicit labels take priority.
+
+Append `wait ms` after any `details` to wait for a hit, including the requested `nth` if present. Append `gone ms` to wait for zero matches. Omit `nth` for `gone`. A viewport-only index cannot prove absence. Timed finds accept 0 through 10,000 ms. They wake on mutations and periodically check properties that can change without an event.
 
 Read any `QUERY` line even on `PAUSE new_ui`. A satisfied read is consumed. If a different control interrupted the wait before a match, the pending steps still include the wait. Inspect the changes before resuming. A timeout yields `effect_timeout`.
 

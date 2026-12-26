@@ -1,6 +1,8 @@
 // Runs in a private Chromium isolated world. Never evaluate caller-supplied code.
 ;(() => {
   const refs = new WeakMap()
+  // Retain the last observed bounds locally. They never enlarge a snapshot.
+  const bounds = new WeakMap()
   const stride = globalThis.refStep || 1
   let next = globalThis.firstRef || 0,
     live = new Map()
@@ -170,6 +172,30 @@
     mutations(observer.takeRecords())
     for (const [e, s] of controls) if (!e.isConnected || state(e) !== s) mark(e)
   }
+  // Use the same effective state for declarations, inspection and input.
+  // closest() stops at a shadow root, so check its host as well.
+  function disabled(e) {
+    if (e.matches(':disabled')) return true
+    for (let cur = e; cur; cur = cur.getRootNode().host)
+      if (cur.closest('[inert],[aria-disabled=true]')) return true
+    return false
+  }
+  function switchCaption(e) {
+    if (!e.querySelector('[aria-hidden=true]')) return e.innerText
+    // Rendered indicator text such as "ON" is often decorative. innerText
+    // alone includes aria-hidden spans even when they do not name the switch.
+    const parts = []
+    function collect(node) {
+      for (const child of node.childNodes) {
+        if (child.nodeType === 3) parts.push(child.data)
+        else if (child.nodeType === 1 && !child.matches('[aria-hidden=true],script,style') &&
+                 getComputedStyle(child).display !== 'none' &&
+                 getComputedStyle(child).visibility !== 'hidden') collect(child)
+      }
+    }
+    collect(e)
+    return parts.join(' ')
+  }
   function read(force) {
     // Keep the next strip of content too. Infinite lists commonly append a
     // status or another control just past the edge after a scroll.
@@ -216,6 +242,7 @@
       const leaf =
         [
           'button',
+          'switch',
           'link',
           'option',
           'textbox',
@@ -227,6 +254,7 @@
           'header',
         ].includes(r) &&
         !e.querySelector('input,button,select,textarea,a[href],[role=button]') &&
+        (r !== 'switch' || !e.querySelector('[tabindex],[onclick],[contenteditable],[role]:not([role=img],[role=none],[role=presentation])')) &&
         (!['cell','header'].includes(r) ||
           !e.querySelector('[role],[tabindex],[onclick],[contenteditable],iframe,summary'))
       const named = e
@@ -237,13 +265,14 @@
           return e.getRootNode().getElementById?.(k)?.innerText
         })
         .join(' ')
+      const caption = leaf && r === 'switch' ? switchCaption(e) : undefined
       let text = tidy(
         e.getAttribute('aria-label') ||
           named ||
           e.labels?.[0]?.innerText ||
           e.alt ||
           (r === 'button' && e.localName === 'input' ? e.value : '') ||
-          (leaf ? e.innerText : direct) ||
+          (leaf ? caption ?? e.innerText : direct) ||
           e.placeholder ||
           e.title,
       )
@@ -284,13 +313,14 @@
         // descendants or include input values in this field.
         if ((named || e.hasAttribute('aria-label')) && !calendar &&
             !e.matches('input,textarea,select,[contenteditable=true]')) {
-          const copy = tidy(leaf ? e.innerText : direct)
+          const copy = tidy(leaf ? caption ?? e.innerText : direct)
           if (copy && copy !== text) n.text = copy
         }
         if (actions.has(r) || (['row','cell','header'].includes(r) &&
             (e.tabIndex >= 0 || e.hasAttribute('onclick') || style.cursor === 'pointer'))) n.action = true
+        if (n.action) bounds.set(e, rect)
         if (e === active && e !== document.body) n.focus = true
-        if (e.matches(':disabled,[aria-disabled=true]')) n.disabled = true
+        if (n.action ? disabled(e) : e.matches(':disabled,[aria-disabled=true]')) n.disabled = true
         if (e.readOnly) n.readonly = true
         if (e.type === 'password') n.masked = true
         else if (
@@ -360,7 +390,7 @@
     settling.delete(e)
     return false
   }
-  function target(ref, kind, guard = false) {
+  function target(ref, kind, guard = false, priorBox = null) {
     // Timers can mutate the DOM between the last take() and this CDP call.
     // Let the host consume those changes before resolving an input target.
     if (guard && kind !== 'rect' && kind !== 'verify' && kind !== 'drag') {
@@ -369,20 +399,25 @@
     }
     const e = live.get(ref)
     if (!e?.isConnected) return { error: 'stale_ref' }
-    if (kind !== 'rect' && e.matches(':disabled,[aria-disabled=true]'))
+    if (kind !== 'rect' && disabled(e))
       return { error: 'disabled' }
     if (
       kind === 'fill' &&
       (e.readOnly || !e.matches('input,textarea,[contenteditable=true]'))
     )
       return { error: 'not_editable' }
-    if (kind !== 'rect' && kind !== 'verify')
+    if (kind !== 'rect' && kind !== 'verify' && kind !== 'recheck')
       e.scrollIntoView({
         block: 'nearest',
         inline: 'nearest',
         behavior: 'instant',
       })
     const b = e.getBoundingClientRect()
+    if (kind === 'recheck') {
+      if (!visible(e) || !priorBox) return {error:'stale_ref'}
+      if (['x','y','width','height'].some(key => b[key] !== priorBox[key]))
+        return {error:'target_moved'}
+    }
     if (kind === 'rect')
       return {
         x: b.left + scrollX,
@@ -412,13 +447,15 @@
       }
       return true
     }
-    if (!owns(x,y)) {
+    const otherDialog = () => [document,root].some(scope =>
+      [...scope.querySelectorAll('dialog[open],[aria-modal=true],[role=dialog],[role=alertdialog]')]
+        .some(d => visible(d) && !d.contains(e)))
+    if (kind === 'recheck' && otherDialog()) return {error:'occluded',modal:true}
+    if (!owns(x,y,kind === 'recheck')) {
       // A small overlapping sibling need not block the whole button. Never
       // route around a dialog or take this path for free-form coordinates.
-      const modal = 'dialog[open],[aria-modal=true],[role=dialog],[role=alertdialog]'
       if (kind !== 'click' || !e.matches('button,input[type=button],input[type=submit],a[href],[role=button]') ||
-          [document,root].some(scope => [...scope.querySelectorAll(modal)].some(d =>
-            visible(d) && !d.contains(e)))) return {error:'occluded'}
+          otherDialog()) return {error:'occluded'}
       const dx = Math.max(0, (right-left)/2 - 3), dy = Math.max(0, (bottom-top)/2 - 3)
       const point = [[-dx,0],[dx,0],[0,-dy],[0,dy],[-dx,-dy],[dx,-dy],[-dx,dy],[dx,dy]]
         .find(([a,b]) => owns(x+a,y+b,true))
@@ -480,7 +517,7 @@
   // selectors and scripts are intentionally not passed through to the page.
   function inspect(n, e) {
     const b = e.getBoundingClientRect()
-    const enabled = !e.matches(':disabled,[aria-disabled=true]') && !e.closest('[inert]')
+    const enabled = !disabled(e)
     const editable = enabled && !e.readOnly && !e.matches('[aria-readonly=true]') &&
       (e.isContentEditable || e.matches('textarea') ||
         (e.matches('input') &&
@@ -499,10 +536,13 @@
     const scope = q.within == null ? null : live.get(q.within)
     if (q.within != null && !scope?.isConnected) return {error: 'stale_ref'}
     const hits = []
+    const iname = q.iname?.toLowerCase(), contains = q.contains?.toLowerCase()
     let count = 0
     for (const n of previous.values()) {
       if (q.role != null && n.role !== q.role) continue
       if (q.name != null && n.name !== q.name) continue
+      if (iname != null && n.name.toLowerCase() !== iname) continue
+      if (contains != null && !n.name.toLowerCase().includes(contains)) continue
       const e = live.get(n.id)
       if (!e?.isConnected) continue
       if (scope) {
@@ -522,9 +562,8 @@
       if (q.text != null && (tidy(e.innerText) !== q.text ||
           Array.from(e.children).some(child => tidy(child.innerText) === q.text &&
             live.has(refs.get(child))))) continue
-      if (q.contains != null && !n.name.toLowerCase().includes(q.contains.toLowerCase())) continue
       if ((q.nth == null || q.nth === count) && hits.length < 20)
-        hits.push({id: n.id, role: n.role, name: n.name})
+        hits.push(q.details ? inspect(n, e) : {id: n.id, role: n.role, name: n.name})
       count++
     }
     return {count, hits}
@@ -665,6 +704,16 @@
   // Return one coherent observation and answer in the same renderer turn.
   // The host applies the patch first and pauses before the following step.
   async function probe(step, ms, floor) {
+    // A frequently updated page can be dirty again by the time a separate
+    // target request arrives. Resolve a *previously unsent* click in the same
+    // renderer turn as the patch. Rust must accept the patch before dispatch.
+    if (step.kind === 'click') {
+      const ref = step.ref, element = live.get(ref), box = bounds.get(element)
+      const patch = await take(false, 0, null, floor)
+      const answer = element && element === live.get(ref)
+        ? target(ref, 'recheck', true, box) : {error:'stale_ref'}
+      return {patch, answer}
+    }
     const deadline = performance.now() + ms
     let delay = 0
     for (;;) {

@@ -2,6 +2,8 @@
 
 Run independent jobs in parallel. Keep decisions within a single job ordered. A worker owns one Chromium browser context, its tabs, references and any held batch. If a panel interrupts worker 0, worker 1 can still finish its work. One native process multiplexes commands over one browser connection.
 
+The [Node and TypeScript client](NODE.md) and [Python client](que.py) both use this protocol. Run `node examples/orders.mjs` for a two-worker example, or use the Python example below. Both clients accept `changes` and `metrics` options.
+
 ## Run the example
 
 Set `CHROMIUM_PATH` to the absolute path of a **headless shell**. Use Python 3.11 or later. The [async client](que.py) uses only the standard library. From this package directory, run
@@ -78,8 +80,12 @@ Start `bin/que --agent --workers 4 --strict`. Add `--offline` for local files an
 - Use one writer and continuously drain stdout. Wait for each worker's reply before sending its next batch. An occupied worker returns `worker_busy`. Another worker may run immediately.
 - The limit is 64 KiB and 128 parsed instructions per batch. An encoded line exceeding 512 KiB, including its newline, ends the stream. Keep stderr separate.
 - Normal replies include `status`, `reason`, `text`, `images`, `remaining`, `dispatched`, `executed`, `inputs`, `worker` and `id`. Protocol errors may include only routing, status and reason. Each `IMAGE` marker in `text` corresponds to the next base64 image in `images`.
+- When available, `at.step`, `at.command` and `at.target` identify the stop in the current execution. Counting starts at 1 and excludes declarations. `mismatch` describes an unmet `expect-ui` declaration.
+- Use `--pause-window 100`, `AsyncBrowser(4, pause_window_ms=100)` or `new Que({ workers: 4, pauseWindowMs: 100 })` to [include a late change in the same pause](NATIVE.md#interruption-policy). The waiting worker holds its own tail. Others can keep running.
+- With `--changes`, `changes` contains ordered structured patches. Each has a `step` and `scope` of `selected` or `main`. A `nodes` array replaces the view. Apply `remove` before `upsert` and honor `splice` in the surviving order. A `main` preview during child work belongs to a different view. Respect `viewport`, `outline`, `brief` and `refresh`. Commands without a row change can return an empty list. The compact transcript is still available in `text`.
+- `--metrics` and `--tokens` add [measurement fields](NATIVE.md#measure-observations). In Python use `AsyncBrowser(4, changes=True, metrics=True)`. In Node use `new Que({ workers: 4, changes: true, metrics: true })`.
 - `dispatched` describes the stopping step. Earlier inputs in the batch can already have run. An unknown outcome requires checking the application. Never retry an input automatically.
-- On `PAUSE`, inspect the response even when `remaining` is zero. Use `resume` to continue after revalidation or `cancel` to drop held steps. A native dialog requires `accept` or `dismiss` first. Each response can expose a further dialog. No dialog is answered automatically.
+- On `PAUSE`, inspect the response even when `remaining` is zero. Use `resume` to continue after revalidation, `cancel` to drop held steps or `replan;…` to replace them. A native dialog requires `accept` or `dismiss` first. Each response can expose a further dialog. No dialog is answered automatically.
 - Send bare `quit` on its own line or close stdin. Drain replies and check the exit status. Errors and unresolved pauses fail the process. `--strict` remembers failed assertions and unexpected stops even after cancellation. Check each individual result in your test.
 
 ## Cancellation and limits

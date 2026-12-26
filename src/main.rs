@@ -60,6 +60,7 @@ struct View {
     rows: Vec<V>,
     initialized: bool,
     folded: HashSet<u64>,
+    viewport: bool,
 }
 fn reveals_ui(n: &V, old: Option<&V>) -> bool {
     actionable(n)
@@ -72,6 +73,29 @@ fn reveals_ui(n: &V, old: Option<&V>) -> bool {
         })
 }
 impl View {
+    // Some pages redraw a toolbar after checking media or fullscreen state.
+    // This is only a proof about the indexed controls. Never reuse a removed
+    // handle, and never infer equivalence across a partial view or a re-order.
+    fn same_buttons(&self, rows: &[V]) -> bool {
+        self.brief.is_none()
+            && self.folded.is_empty()
+            && !self.viewport
+            && self.rows.len() == rows.len()
+            && self.rows.iter().zip(rows).all(|(prev, next)| {
+                if prev == next {
+                    return true;
+                }
+                if prev["role"] != "button"
+                    || prev["focus"] == true
+                    || self.positions.contains_key(&id(next))
+                {
+                    return false;
+                }
+                let mut copy = prev.clone();
+                copy["id"] = next["id"].clone();
+                copy == *next
+            })
+    }
     // No order vector means the renderer guarantees unchanged membership and
     // order. Validate the whole patch before advancing any state. Only clone
     // the changed rows for the caller. Structural updates still use update().
@@ -177,7 +201,10 @@ impl View {
             out["reason"] = json!("navigation");
         } else {
             if new_ui {
-                out["reason"] = json!("new_ui")
+                out["reason"] = json!("new_ui");
+                if !removed.is_empty() && self.same_buttons(&rows) {
+                    out["same_buttons"] = json!(true);
+                }
             }
             // ARIA modals often hide the entire page and restore it on
             // dismissal. Never repeat omitted background rows that return
@@ -282,6 +309,22 @@ struct Tab {
     preview_base: Option<View>,
 }
 impl Tab {
+    // Only a fresh, explicit click of a surviving reference can opt in.
+    // Do not generalize this to keys, a name lookup, frames or post-click UI.
+    fn permits_remount(&self, step: &V, delta: &V) -> bool {
+        step["allow_remounts"] == true
+            && step["kind"] == "click"
+            && self.frame.is_none()
+            && self.controls.modifiers() == 0
+            && delta["reason"] == "new_ui"
+            && delta["same_buttons"] == true
+            && step["ref"].as_u64().is_some_and(|r| {
+                self.view.positions.contains_key(&r)
+                    && !delta["upsert"]
+                        .as_array()
+                        .is_some_and(|rows| rows.iter().any(|n| id(n) == r))
+            })
+    }
     // Only independent initialization commands run concurrently. No agent
     // input starts until every prerequisite has succeeded.
     async fn setup(&self, c: &Pipe, dimensions: &V, offline: bool) -> Result<()> {
@@ -303,10 +346,11 @@ impl Tab {
 
     async fn cmd(&self, cdp: &mut Pipe, m: &str, p: V) -> Result<V> {
         let mut p = p;
-        if self.frame.is_some() && m == "Input.dispatchMouseEvent" {
-            if let Some(local) = windows::translate(self, cdp, &mut p).await? {
-                return cdp.send(&self.route.session, m, local).await;
-            }
+        if self.frame.is_some()
+            && m == "Input.dispatchMouseEvent"
+            && let Some(local) = windows::translate(self, cdp, &mut p).await?
+        {
+            return cdp.send(&self.route.session, m, local).await;
         }
         let local = m.starts_with("Runtime.")
             || m.starts_with("DOM.")
@@ -431,10 +475,10 @@ impl Tab {
         let packet = self
             .eval(cdp, &format!("surface.take(true,0,{scope},{floor})"), true)
             .await;
-        if packet.is_err() {
-            if let Some(n) = cdp.next_ref.as_mut() {
-                *n += 8192 * cdp.stride;
-            }
+        if packet.is_err()
+            && let Some(n) = cdp.next_ref.as_mut()
+        {
+            *n += 8192 * cdp.stride;
         }
         self.apply(cdp, packet?, mode, fresh)
     }
@@ -445,6 +489,9 @@ impl Tab {
             mode
         };
         let full = mode.full();
+        if packet["rows"].is_array() || packet["viewport"] == true {
+            self.view.viewport = packet["viewport"] == true;
+        }
         if let (Some(cursor), Some(high)) = (cdp.next_ref.as_mut(), packet["high"].as_u64()) {
             *cursor = (*cursor).max(high);
         }
@@ -582,7 +629,7 @@ impl Tab {
         self.cmd(c, "Input.dispatchMouseEvent", args).await?;
         Ok(())
     }
-    async fn input(&mut self, c: &mut Pipe, step: &V) -> Result<()> {
+    async fn input(&mut self, c: &mut Pipe, step: &V, checked_click: Option<&V>) -> Result<()> {
         let kind = strfield(step, "kind")?;
         // Selecting a frame sets the reader, not the browser keyboard focus.
         // Do not type into the parent or a sibling by mistake.
@@ -618,7 +665,10 @@ impl Tab {
             }
             "press" => self.key(c, strfield(step, "key")?).await?,
             "click" | "hover" | "drag" | "wheel" => {
-                let point = if step["ref"].is_null() {
+                let point = if let Some(point) = checked_click {
+                    debug_assert!(kind == "click" && step["ref"].is_u64());
+                    point.clone()
+                } else if step["ref"].is_null() {
                     step.clone()
                 } else {
                     self.target(c, step, kind).await?
@@ -678,7 +728,7 @@ impl Tab {
     // No sleep or additional round trip on the ordinary input path.
     // Only retry an explicitly blocked preflight on the same live reference.
     async fn guarded_input(&mut self, c: &mut Pipe, step: &V, delay: u32) -> Result<V> {
-        let initial = match self.input(c, step).await {
+        let initial = match self.input(c, step, None).await {
             Ok(()) => {
                 let mut out = self.observe(c, false, delay).await?;
                 out["dispatched"] = json!(true);
@@ -691,16 +741,62 @@ impl Tab {
         let start = Instant::now();
         let mut old = self.view.clone();
         let mut sent = false;
+        let click_ref = step["ref"]
+            .as_u64()
+            .filter(|_| step["kind"] == "click" && self.controls.modifiers() == 0);
         let mut out = loop {
-            let mut update = self.observe(c, false, 16).await?;
-            if update["reason"].is_string() {
+            // On a busy page a mutation can win the gap between every read
+            // and hit test. Only join them after an explicitly blocked click.
+            // The renderer never dispatches input and cannot waive new_ui.
+            let recheck = click_ref.filter(|_| cause == "state_changed");
+            let mut update = if recheck.is_some() {
+                let mut probe = controls::Probe::new(step);
+                self.observe_scope(c, ReadMode::Changes, 0, None, Some(&mut probe))
+                    .await?
+            } else {
+                self.observe(c, false, 16).await?
+            };
+            if update["reason"].is_string() && !self.permits_remount(step, &update) {
                 break update;
             }
             if start.elapsed() >= Duration::from_millis(1000) {
                 update["reason"] = json!(cause);
                 break update;
             }
-            match self.input(c, step).await {
+            let checked_click = if let Some(reference) = recheck {
+                let point = update["answer"].take();
+                if let Some(error) = point["error"].as_str() {
+                    // A loading mask may vanish or reveal a different control.
+                    // Stay inside the original one-second preflight budget.
+                    if matches!(error, "occluded" | "target_moving" | "state_changed")
+                        && point["modal"] != true
+                    {
+                        cause = error.to_owned();
+                        continue;
+                    }
+                    update["reason"] = json!(error);
+                    break update;
+                }
+                let original = old.positions.get(&reference).map(|&i| &old.rows[i]);
+                let live = self
+                    .view
+                    .positions
+                    .get(&reference)
+                    .map(|&i| &self.view.rows[i]);
+                if original.is_none()
+                    || live != original
+                    || old.doc != self.view.doc
+                    || point.is_null()
+                    || c.has_dialog(&self.session)
+                {
+                    update["reason"] = json!("state_changed");
+                    break update;
+                }
+                Some(point)
+            } else {
+                None
+            };
+            match self.input(c, step, checked_click.as_ref()).await {
                 Ok(()) => {
                     sent = true;
                     break self.observe(c, false, delay).await?;
@@ -849,7 +945,7 @@ impl Tab {
                         if kind == "choose" || mode == "calendar" {
                             let mut action = step.clone();
                             action["kind"] = json!(if kind == "choose" { "fill" } else { "click" });
-                            self.input(c, &action).await?;
+                            self.input(c, &action, None).await?;
                         }
                         issue = self
                             .eval(c, &format!("surface.semantic({step})"), true)

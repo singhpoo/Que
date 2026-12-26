@@ -17,6 +17,17 @@ def page(body):
 
 
 class Client(unittest.IsolatedAsyncioTestCase):
+    async def test_metrics_are_optional_and_scoped_to_each_reply(self):
+        with self.assertRaises(ValueError):
+            AsyncBrowser(metrics="true")
+        async with AsyncBrowser(1, offline=True, metrics=True) as browser:
+            result = await browser.run(0, page('<button>Read</button>'))
+            self.assertEqual(result["metrics"]["rows"], 1)
+            self.assertEqual(result["metrics"]["observationBytes"], len(result["text"].encode()))
+            empty = await browser.run(0, "observe")
+            self.assertEqual(empty["metrics"]["rows"], 0)
+            self.assertEqual(empty["metrics"]["commandBytes"], 7)
+
     async def asyncSetUp(self):
         self.entered = asyncio.Queue()
         self.release = asyncio.Event()

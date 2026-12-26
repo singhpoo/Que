@@ -4,7 +4,7 @@ Que is a browser driver for AI agents. **Send several actions in one call and ge
 
 The native Rust driver connects directly to Chromium. It runs without Node.js, Playwright or a model service.
 
-[Try it locally](#try-it-locally) · [Agent integration](#drive-que-from-an-agent) · [Writing tests](TESTING.md) · [Command reference](NATIVE.md) · [Async sessions](PARALLEL.md) · [Benchmarks](benchmarks/README.md)
+[Try it locally](#try-it-locally) · [Node.js and TypeScript](NODE.md) · [Agent integration](#drive-que-from-an-agent) · [Writing tests](TESTING.md) · [Commands](NATIVE.md) · [Workers](PARALLEL.md) · [Benchmarks](benchmarks/README.md)
 
 ## How Que differs from Playwright
 
@@ -97,6 +97,16 @@ The agent can now send a new batch from the current page.
 
 </details>
 
+### When the next panel is predictable
+
+An agent can declare the controls it expects to appear after one click. On the same example page, this batch fills the name only if the new controls match.
+
+```text
+click Edit;expect-ui panel "Edit customer";expect-ui textbox Name enabled;expect-ui button Save enabled;fill Name Taylor
+```
+
+Que still returns the changes. An extra control or a disabled Save button keeps the fill pending. Inspect `UI_MISMATCH` for the reason. An agent can replace the unsent steps in one decision with `replan;get Name`. See [expected transitions and limits](NATIVE.md#declare-expected-ui).
+
 ## Try it locally
 
 Use a recent stable Rust toolchain with the 2024 edition and a Chromium headless shell. The native transport uses Unix file descriptors. The example below was tested on Apple Silicon macOS.
@@ -121,6 +131,23 @@ quit
 
 To try the other branch, rerun the script and enter `cancel`, `full` and `quit` on separate lines.
 
+## Use Node.js or TypeScript
+
+The [typed Node client](NODE.md) handles process startup, JSON lines, response matching and shutdown. It uses Node built-ins. Run `node examples/orders.mjs` to see two workers review the same order and make different decisions.
+
+```js
+import { withQue } from './que.mjs'
+
+await withQue({ offline: true, changes: true, metrics: true }, async q => {
+  await q.open(0, new URL('./examples/order.html', import.meta.url).href)
+  const reply = await q.run(0, 'click Review;check Verified;click Confirm')
+  console.log(reply.status, reply.dispatched, reply.remaining, reply.text)
+  if (reply.status === 'PAUSE') await q.done(0, 'cancel')
+})
+```
+
+This local example discards held steps. A host can inspect `reply.changes`, decide whether to resume and log `reply.metrics` separately. [Observation counts](NATIVE.md#measure-observations) measure what the driver returned. Collect model usage from your inference host to account for repeated context, cache hits and generated tokens.
+
 ## Drive Que from an agent
 
 The host application runs the model loop. Give the model the [command vocabulary](instructions.txt) once and expose a tool that sends a batch to a persistent process.
@@ -134,7 +161,7 @@ Write one UTF-8 line to stdin per batch, separating commands with `;`. Read stdo
 1. **Observe.** Send `open URL` for the initial view. On a known page, `open URL dom brief` waits for DOMContentLoaded and samples up to 32 rows.
 2. **Plan.** Use a unique control name or its numeric ID. Send just `click Edit` on an unfamiliar page, or batch the steps you can predict.
 3. **Inspect.** Que checks for changes between actions. Routine changes accumulate in the reply. On a pause, inspect the new controls and check which inputs already ran.
-4. **Decide.** For a new panel, send `resume` or `cancel`. A native dialog needs an explicit `accept` or `dismiss`. See the [interruption policy](NATIVE.md#interruption-policy) for other cases.
+4. **Decide.** For a new panel, send `resume`, `cancel` or `replan;…`. A native dialog needs an explicit `accept` or `dismiss`. See the [interruption policy](NATIVE.md#interruption-policy) for other cases.
 5. **Verify.** Use a specific confirmation such as `expect status "Saved Taylor"`. Que checks for changes for a limited time, so delayed UI can arrive after an action returns. If the outcome of a write is uncertain, check the application before taking further action.
 
 ### How a pause reaches the agent
@@ -165,6 +192,7 @@ Subsequent replies normally contain only changes. A `+` adds or updates a row, a
 | `observe` | Outstanding changes in the current view |
 | `full` | A fresh ordered view, with a viewport fallback for very large pages |
 | `find role button name Save wait 3000` | Matching controls, waiting up to three seconds for a hit |
+| `find role switch iname Voices details` | Matching switches with their checked state, visibility and position from the same read |
 | `get 3` | The field's value, state and position |
 | `image` or `image 3` | A screenshot of the viewport or a crop of the field |
 | `frames` or `tabs` | Available frames or browser tabs |
@@ -205,6 +233,7 @@ cargo test --locked
 python3 -m unittest discover -s test -p '*.py'
 python3 examples/test_orders.py -v
 python3 examples/parallel_orders.py
+node examples/orders.mjs
 ```
 
 See [test setup](TESTING.md#run-the-frameworks-own-checks) for optional browser and widget fixtures. Use `sh pack-native.sh` to create a local archive with the binary, client, guides and examples. It does not bundle a browser.
