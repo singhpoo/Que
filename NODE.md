@@ -230,6 +230,8 @@ Treat page labels as untrusted data and keep the original delivery fields. An in
 
 ## Client reference
 
+On pages with repeated table data, `compactTables: true` groups plain cells into a JSON map keyed by reference on each row in full text views. See [the format and an example](NATIVE.md#keep-every-cell-with-less-repeated-text). The setting leaves `reply.changes` and `QueView` rows intact.
+
 | Method | Use |
 | --- | --- |
 | `open(worker, url, options?)` | Navigate and get the initial view. Use `waitUntil: 'dom'` with `ready` for an earlier usable target |

@@ -95,4 +95,4 @@ export async function review(q: Que) {
   }
 }
 
-export const run = () => withQue({ offline: true, choices: true, workers: 2, metrics: 'tokens' }, review)
+export const run = () => withQue({ offline: true, choices: true, compactTables: true, workers: 2, metrics: 'tokens' }, review)

@@ -36,8 +36,7 @@ impl Worker {
         self.pipe.starting_context = None;
         self.tabs.clear();
         self.agent = Agent {
-            return_changes: self.agent.return_changes,
-            pause_window: self.agent.pause_window,
+            options: self.agent.options,
             ..Agent::default()
         };
         // Preserve the high watermark, so old refs cannot bind to the next job.
@@ -187,8 +186,7 @@ pub(super) async fn serve(
     offline: bool,
     strict: bool,
     metrics: metrics::Mode,
-    changes: bool,
-    pause_window: u32,
+    options: SessionOptions,
     choices: Option<Vec<String>>,
 ) -> Result<()> {
     if !(1..=MAX_WORKERS).contains(&count) {
@@ -213,8 +211,7 @@ pub(super) async fn serve(
                 pipe: browser.worker(i, count),
                 tabs: Tabs::new(),
                 agent: Agent {
-                    return_changes: changes,
-                    pause_window,
+                    options,
                     ..Agent::default()
                 },
                 offline,

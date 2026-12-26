@@ -124,14 +124,17 @@ def same_build(common, current, keys):
         require(common.setdefault(key, current[key]) == current[key], 'Different ' + key)
 
 
-def interface(path, common, probe=False):
+def interface(path, common, probe=False, tables=False):
     report = json.loads(path.read_bytes())
     require(report['server']['name'] == 'rustwright-mcp', 'Wrong MCP server')
+    require(report.get('compareTables', False) is tables, 'Wrong workflow variant')
     same_build(common, report['builds'], ['que', 'mcp', 'client', 'chromium', 'tools', 'shell'])
     rounds = number(report['rounds'], True)
     require(rounds > 0, 'Empty run')
     labels = PROBES if probe else WORKFLOWS
     arms = ('que', 'rustwright') if probe else ARMS
+    if tables:
+        arms = ('que', 'que-tables', 'rustwright')
     expected = set(product(labels, range(1, rounds+1), arms))
     for row in report['rows']:
         task = row['kind' if probe else 'name']
@@ -166,21 +169,35 @@ def interface(path, common, probe=False):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--default', type=Path, action='append', required=True)
+    ap.add_argument('--default', type=Path, action='append')
     ap.add_argument('--guarded', type=Path, action='append', default=[])
-    ap.add_argument('--workflows', type=Path, required=True)
-    ap.add_argument('--probes', type=Path, required=True)
+    ap.add_argument('--workflows', type=Path)
+    ap.add_argument('--probes', type=Path)
+    ap.add_argument('--tables', type=Path, action='append')
     ap.add_argument('--out', type=Path, required=True)
     args = ap.parse_args()
     common, pages, rows = {}, {}, []
-    for guarded, dirs in [(False, args.default), (True, args.guarded)]:
-        for run, directory in enumerate(dirs, 1):
-            rows.extend(corpus(directory, run, guarded, common, pages))
-    outputs = {
-        'corpus': rows,
-        'workflows': list(interface(args.workflows, common)),
-        'interruptions': list(interface(args.probes, common, True)),
-    }
+    if args.tables:
+        if args.default or args.guarded or args.workflows or args.probes:
+            ap.error('Export the table variant separately from the original study')
+        for run, path in enumerate(args.tables, 1):
+            build = {}
+            for row in interface(path, build, tables=True):
+                rows.append({'run': run, **row})
+            # Runs may enable the Rust tokenizer feature on different builds.
+            same_build(common, build, ['mcp', 'client', 'chromium', 'tools', 'shell'])
+        outputs = {'tables': rows}
+    else:
+        if not args.default or not args.workflows or not args.probes:
+            ap.error('Supply --default, --workflows and --probes, or use --tables')
+        for guarded, dirs in [(False, args.default), (True, args.guarded)]:
+            for run, directory in enumerate(dirs, 1):
+                rows.extend(corpus(directory, run, guarded, common, pages))
+        outputs = {
+            'corpus': rows,
+            'workflows': list(interface(args.workflows, common)),
+            'interruptions': list(interface(args.probes, common, True)),
+        }
     args.out.mkdir(exist_ok=True, parents=True)
     for name, data in outputs.items():
         path = args.out / ('rustwright-' + name + '.csv')

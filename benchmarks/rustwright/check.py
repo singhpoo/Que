@@ -111,6 +111,28 @@ def check_interruptions():
     require(not seen, 'Incomplete interruption study')
 
 
+def check_tables():
+    expected = {'que': (42966, 78729), 'que-tables': (31410, 67173),
+                'rustwright': (36831, 320911)}
+    remaining = set(product(('1', '2'), WORKFLOWS, range(1, 25), expected))
+    pairs = defaultdict(dict)
+    totals = defaultdict(lambda: [0, 0])
+    for row in rows('tables'):
+        key = row['run'], row['task'], int(row['round'])
+        arm = row['driver']
+        remaining.remove((*key, arm))
+        require(row['passed'] == '1', 'Missing receipt')
+        first, tokens = int(row['first_tokens']), int(row['tokens'])
+        totals[row['run'], arm][0] += first
+        totals[row['run'], arm][1] += tokens
+        pairs[key][arm] = row['calls'], row['inputs'], tokens - first
+    require(not remaining, 'Missing table variant')
+    for (_, arm), value in totals.items():
+        require(tuple(value) == expected[arm], 'Table tokens disagree with the report')
+    for pair in pairs.values():
+        require(pair['que'] == pair['que-tables'], 'Calls, inputs or later tokens changed')
+
+
 def main():
     html = (ROOT / 'que-vs-rustwright.html').read_text(encoding='utf8')
     script, = re.findall(r'<script>([\s\S]+?)</script>', html)
@@ -120,7 +142,8 @@ def main():
     check_scripts(data)
     check_workflows(html)
     check_interruptions()
-    print('Verified 12 script comparisons, 216 workflow attempts and 96 form probes.')
+    check_tables()
+    print('Verified 12 script comparisons, 216 workflows, 96 form probes and 432 table trials.')
 
 
 if __name__ == '__main__':

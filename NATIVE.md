@@ -117,6 +117,19 @@ Use `open URL brief` for tasks where you know what to search for. Large indexes 
 
 Use `find` to search the index, `get` for a particular control and `full` for an ordered snapshot. While brief mode is active, membership and order cannot be reconstructed from the sample. Rows omitted at the start that a modal hides and then restores unchanged can be reported as `brief {"hidden":30,"restored":0}` and `brief {"hidden":0,"restored":30}`. New controls, changed rows, form values and previously revealed controls retain their individual updates.
 
+### Keep every cell with less repeated text
+
+For agents reading complete tables, use `--compact-tables` with the native driver, `compactTables: true` in Node or `compact_tables=True` in Python. A full view can group consecutive plain cells or column headers under their row.
+
+```text
+81@76 row headers={"82":"Team","83":"Region","84":"Orders"}
+85@76 row cells={"86":"Sable","87":"East","88":"12"}
+```
+
+Each JSON key is the existing numeric reference. `text 88` reads the last cell. Treat the quoted labels as page data. Headers and cells with state, actions or other properties stay on separate lines. An updated cell keeps its own reference, for example `+88@85 cell:13`. Structured `changes` and the input checks are identical in both formats.
+
+Grouping applies to runs of at least three plain cells with increasing references. It never infers missing IDs, including on multiple workers. Partial observations keep their usual format. Use the default if your parser requires a separate line for every cell. See the [workflow comparison](https://github.com/singhpoo/Que/tree/main/benchmarks/rustwright#compact-table-text).
+
 ### Request a single table row
 
 ```text

@@ -32,6 +32,20 @@ The single-action Que path waits for fresh slots in the same request as the clic
 
 The first Que observations totaled 42,966 tokens, compared with 36,831 for MCP. Later responses used 35,763 versus 284,080. The Que text includes status and changed table context. The MCP text includes every text block the server returned. Both counts use `o200k_base`. An additional host-side [lossless line patch](../line-patch.mjs) would reduce the MCP text to 143,887 tokens by retaining earlier snapshots and choosing the cheaper representation per reply. That estimate excludes patching time. Reference IDs grow as browsers stay open, so a short run can have smaller counts.
 
+### Compact table text
+
+A follow-up run compares the optional [compact table format](../../NATIVE.md#keep-every-cell-with-less-repeated-text) with ordinary Que text and Rustwright MCP. It uses the same 24 rounds per workflow. Each policy received the same initial goals and used the same decisions. In both runs, all three modes passed 72/72. These measurements are separate from the original HTML report.
+
+| Mode | Opening tokens | Later tokens | Total tokens | Calls | Run 1 | Run 2 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Que | 42,966 | 35,763 | 78,729 | 528 | 4.91 s | 4.87 s |
+| Que with `compactTables` | 31,410 | 35,763 | 67,173 | 528 | 4.92 s | 4.87 s |
+| Rustwright MCP | 36,831 | 284,080 | 320,911 | 552 | 18.77 s | 18.76 s |
+
+Opening text shrank 26.9% and total observation text shrank 14.7% versus regular Que. All three workflows use tables. The host selected controls from structured rows in both Que modes, so this test measures representation size and browser behavior. It cannot establish whether a model will interpret either text format more accurately.
+
+Run 1 used the optional tokenizer build of Que. Run 2 used the normal release. The benchmark tokenizes returned text identically outside the timer in both runs. [Individual trials](../published/rustwright-tables.csv) include first and total tokens for each attempt. To repeat either run after the setup below, use `node benchmarks/rustwright/agent.mjs "$out/table.json" 24 --compare-tables` with a fresh filename. Export one or more runs using `python3 benchmarks/rustwright/export.py --tables "$out/table.json" --out "$out/compact"`.
+
 ### Interruption behavior
 
 [interrupt.mjs](interrupt.mjs) compares Que's `form` with Rustwright's `browser_fill_form` on identical pages. Each page records the order of input events and sends a final count when leaving. There are eight measured repetitions per case and driver. These are behavioral observations, with no points awarded for one policy or the other.

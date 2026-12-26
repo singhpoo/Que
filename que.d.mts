@@ -5,6 +5,8 @@ export interface Options {
   offline?: boolean
   strict?: boolean
   changes?: boolean
+  /** Group plain table cells in full text views. Structured changes keep the original rows. */
+  compactTables?: boolean
   /** Preview closed dropdowns. Opening a native menu can reveal its choices in any mode. */
   choices?: boolean | readonly string[]
   pauseWindowMs?: number

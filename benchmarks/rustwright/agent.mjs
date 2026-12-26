@@ -14,7 +14,9 @@ import { tasks } from '../decisions/tasks.mjs'
 import { patch } from '../line-patch.mjs'
 import { openServer } from './stdio.mjs'
 
-const [file, count = '12'] = process.argv.slice(2)
+const [file, count = '12', variant, ...extra] = process.argv.slice(2)
+assert(extra.length === 0 && (variant === undefined || variant === '--compare-tables'))
+const compareTables = variant === '--compare-tables'
 const rounds = Number(count)
 assert(file && Number.isSafeInteger(rounds) && rounds > 0)
 const local = (name) => fileURLToPath(new URL(name, import.meta.url))
@@ -34,7 +36,7 @@ const builds = () => ({
   patch: sha(local('../line-patch.mjs')),
   shell: sha(shell),
 })
-const report = { rounds, builds: builds(), encoding: 'o200k_base', rows: [] }
+const report = { rounds, compareTables, builds: builds(), encoding: 'o200k_base', rows: [] }
 const enc = get_encoding(report.encoding)
 const tokens = (s) => enc.encode_ordinary(s).length
 const site = createServer((req, res) => {
@@ -51,7 +53,7 @@ const site = createServer((req, res) => {
 site.listen(0, '127.0.0.1')
 await once(site, 'listening')
 const origin = 'http://127.0.0.1:' + site.address().port
-const arms = ['rustwright', 'que', 'que-batch']
+const arms = ['rustwright', 'que', compareTables ? 'que-tables' : 'que-batch']
 const names = ['alerts', 'dispatch', 'fares']
 
 // Extract refs and adjacent visible labels only. Native table records include
@@ -261,8 +263,16 @@ async function trial(arm, name, round) {
 try {
   // Each policy has its own long-lived browser. A monotonically increasing
   // reference consumes more tokens as it grows, so keep page counts equal.
-  for (const arm of ['que', 'que-batch']) {
-    clients.set(arm, new Que({ executable, chromium: shell, changes: true }))
+  for (const arm of arms.filter((a) => a !== 'rustwright')) {
+    clients.set(
+      arm,
+      new Que({
+        executable,
+        chromium: shell,
+        changes: true,
+        compactTables: arm === 'que-tables',
+      }),
+    )
   }
   mcp = await openServer(binary, shell)
   report.server = mcp.info

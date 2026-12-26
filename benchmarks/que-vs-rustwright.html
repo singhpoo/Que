@@ -99,11 +99,18 @@ footer p{max-width:105ch;overflow-wrap:anywhere}
 <tr class=""><th scope="row">Rebook after a price change</th><td><span class="q">24/24</span> <span class="sep">/</span> <span class="r">24/24</span></td><td><span class="q">18.5</span> <span class="sep">/</span> <span class="r">229.1</span></td><td><span class="q">25.7</span> <span class="sep">/</span> <span class="r">233.0</span></td><td><span class="q">1,049</span> <span class="sep">/</span> <span class="r">3,261</span></td><td><span class="q">8</span> <span class="sep">/</span> <span class="r">8</span></td><td>7</td></tr>
 </tbody></table></div>
 <p class="small">The delivery form waits for four slots. The booking flow rejects a fare that rises beyond a spending limit. The rules form updates a single workspace. We timed the same decisions on both sides, including the wait for new slots.</p>
-<h3>The first view favors Rustwright</h3>
+<h3>Rustwright sends a smaller first view by default</h3>
 <p>After the first view, Que returned changed rows and delivery information. Rustwright MCP returned a fresh distilled page view after each action. Each chart uses its own scale and shows totals across the 72 attempts.</p>
 <div class="grid"><section class="bars"><h4>First view</h4><div><span>Que</span><div class="rail"><div class="qbg" style="width:100.000%"></div></div><b>42,966</b></div><div><span>Rustwright</span><div class="rail"><div class="rbg" style="width:85.721%"></div></div><b>36,831</b></div></section><section class="bars"><h4>Later replies</h4><div><span>Que</span><div class="rail"><div class="qbg" style="width:12.589%"></div></div><b>35,763</b></div><div><span>Rustwright</span><div class="rail"><div class="rbg" style="width:100.000%"></div></div><b>284,080</b></div></section></div>
 <p>A host that retains Rustwright snapshots can send a smaller, lossless line patch. Taking the cheaper of the patch and the entire reply for each call would cost <b>143,887 tokens</b>. Que’s measured text used 45.3% fewer. We computed this estimate offline and verified reconstruction of the text.</p>
 <aside><p><b>What grouping changed.</b> Que combined predictable edits and reduced calls from 528 to 408. Browser time stayed close at 4.87 s, with 78,609 tokens. Rustwright MCP made 552 calls in the single-action test. A model could benefit from fewer turns, but this test has no model latency or billing.</p></aside>
+<h3>A separate test of compact tables</h3>
+<p>After the original study we added <code>compactTables</code> to Que. It groups plain cells by row while preserving their IDs. On these three table-heavy apps, the option reduced opening text by <b>26.9%</b> and whole-workflow text by <b>14.7%</b> versus the ordinary Que format.</p>
+<div class="scroll" role="region" aria-label="Optional compact tables follow-up" tabindex="0"><table ><caption>Optional compact tables follow-up</caption><thead><tr><th scope="col">Mode</th><th scope="col">First views</th><th scope="col">Later replies</th><th scope="col">Total tokens</th><th scope="col">Calls</th><th scope="col">Seconds</th></tr></thead><tbody><tr class=""><th scope="row">Que</th><td>42,966</td><td>35,763</td><td>78,729</td><td>528</td><td>4.87</td></tr>
+<tr class=""><th scope="row">Que with compact tables</th><td>31,410</td><td>35,763</td><td>67,173</td><td>528</td><td>4.87</td></tr>
+<tr class=""><th scope="row">Rustwright MCP</th><td>36,831</td><td>284,080</td><td>320,911</td><td>552</td><td>18.76</td></tr>
+</tbody></table></div>
+<p class="small">Every mode passed 72/72 in each of two runs. Token counts repeated exactly. Times show run 2, using the normal release build. The script selected references from structured data, so model comprehension remains untested. <a href="published/rustwright-tables.csv" download>Download the two runs</a>.</p>
 </section>
 <section id="changes">
 <div class="kicker">02 &nbsp; Input events · eight repetitions per case</div>

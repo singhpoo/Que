@@ -5,6 +5,7 @@ mod fresh;
 mod guards;
 mod metrics;
 pub(super) mod plan;
+mod tables;
 type Tabs = HashMap<u64, Tab>;
 
 // A deliberately partial, unordered starting point for known tasks. The
@@ -382,7 +383,7 @@ fn choice_text(line: &mut String, choices: &[V], kept: bool) {
 
 // Keep IDs and parent relationships. Plain text uses "id:content".
 // Page data cannot inject a newline, response header or executable command.
-fn compact(v: &V) -> String {
+fn compact(v: &V, compact_tables: bool) -> String {
     let mut out = Vec::new();
     if v["nodes"].is_array() {
         out.push(format!("d{} v{}", v["document"], v["revision"]));
@@ -398,7 +399,16 @@ fn compact(v: &V) -> String {
     }
     for key in ["nodes", "upsert"] {
         if let Some(nodes) = v[key].as_array() {
-            for n in nodes {
+            let pack = compact_tables
+                && key == "nodes"
+                && v["brief"].is_null()
+                && v["outline"] != true
+                && v["viewport"] != true;
+            let mut skip_until = 0;
+            for (index, n) in nodes.iter().enumerate() {
+                if index < skip_until {
+                    continue;
+                }
                 let mut line = if key == "nodes" {
                     String::new()
                 } else {
@@ -463,6 +473,9 @@ fn compact(v: &V) -> String {
                         line.push_str(s)
                     }
                 }
+                if pack && role == "row" {
+                    skip_until = index + 1 + tables::append(&mut line, &nodes[index..]);
+                }
                 out.push(line);
             }
         }
@@ -486,6 +499,13 @@ fn compact(v: &V) -> String {
     out.join("\n")
 }
 
+#[derive(Clone, Copy, Default)]
+struct SessionOptions {
+    return_changes: bool,
+    compact_tables: bool,
+    pause_window: u32,
+}
+
 #[derive(Default)]
 pub(super) struct Agent {
     windows: windows::Manager,
@@ -493,8 +513,7 @@ pub(super) struct Agent {
     need_full: bool,
     cancel_only: bool,
     pub(super) clip: V,
-    return_changes: bool,
-    pause_window: u32,
+    options: SessionOptions,
     #[cfg(feature = "diagnostics")]
     pub(super) benchmark: bool,
     #[cfg(feature = "diagnostics")]
@@ -538,6 +557,7 @@ async fn start_tab(c: &mut Pipe, tabs: &mut Tabs, offline: bool) -> Result<V> {
 struct Transcript {
     text: Vec<String>,
     changes: Option<Vec<V>>,
+    compact_tables: bool,
     step: usize,
 }
 impl Transcript {
@@ -569,7 +589,7 @@ impl Transcript {
 
     fn record(&mut self, change: &V) {
         self.rows(change, "selected");
-        let text = compact(change);
+        let text = compact(change, self.compact_tables);
         if !text.is_empty() {
             self.text.push(text)
         }
@@ -588,7 +608,7 @@ impl Agent {
             Ok(delta) => {
                 if !delta.is_null() {
                     lines.rows(&delta, "main");
-                    let text = compact(&delta);
+                    let text = compact(&delta, self.options.compact_tables);
                     if !text.is_empty() {
                         lines.push(format!("MAIN {}", json!(text)));
                     }
@@ -638,7 +658,8 @@ impl Agent {
         }
         let mut lines = Transcript {
             text: vec![],
-            changes: self.return_changes.then(Vec::new),
+            changes: self.options.return_changes.then(Vec::new),
+            compact_tables: self.options.compact_tables,
             step: 1,
         };
         let mut images = vec![];
@@ -1044,7 +1065,7 @@ impl Agent {
                 && batch.len() == 1
                 && sent_inputs == 1
                 && r["reason"].is_null()
-                && self.return_changes
+                && self.options.return_changes
                 && !inspection
             {
                 receipt = fresh::candidate(&tabs[&key], &s, &r["query"]);
@@ -1177,7 +1198,7 @@ impl Agent {
         // A newly mounted surface may populate a status on its first paint.
         // Collect at most one more visible change *before* saving the revision.
         // This cannot authorize any input, or erase the initial interruption.
-        if self.pause_window > 0
+        if self.options.pause_window > 0
             && reason == "new_ui"
             && dispatched == true
             && !batch.is_empty()
@@ -1188,7 +1209,7 @@ impl Agent {
             && tabs[&key].frame.is_none()
         {
             let read = json!({"op":"query","step":{"kind":"wait","condition":"time",
-                "first_change":true, "ms":self.pause_window}});
+                "first_change":true, "ms":self.options.pause_window}});
             match send(c, tabs, key, read).await {
                 Ok(delta) => {
                     self.need_full |= delta["refresh"].is_string();
@@ -1289,15 +1310,15 @@ pub(super) async fn cli() -> Result<()> {
     let mut metrics = metrics::Mode::Off;
     let mut script = None;
     let mut worker_count = None;
-    let mut changes = false;
+    let mut options = SessionOptions::default();
     let mut choices: Option<Vec<String>> = None;
-    let mut pause_window = 0;
     let mut args = std::env::args().skip(2);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--offline" => offline = true,
             "--strict" => strict = true,
-            "--changes" => changes = true,
+            "--changes" => options.return_changes = true,
+            "--compact-tables" => options.compact_tables = true,
             "--choices" if choices.is_none() => choices = Some(vec![]),
             "--choices-for" => {
                 let name = args.next().ok_or("missing dropdown name")?;
@@ -1314,8 +1335,8 @@ pub(super) async fn cli() -> Result<()> {
                 names.push(name);
             }
             "--pause-window" => {
-                pause_window = args.next().ok_or("missing pause window")?.parse::<u32>()?;
-                if pause_window > 250 {
+                options.pause_window = args.next().ok_or("missing pause window")?.parse::<u32>()?;
+                if options.pause_window > 250 {
                     return Err("pause window must be 0..250 ms".into());
                 }
             }
@@ -1339,7 +1360,7 @@ pub(super) async fn cli() -> Result<()> {
             }
             "--help" => {
                 println!(
-                    "CHROMIUM_PATH=/path/to/chromium que --agent [--offline] [--strict] [--metrics | --tokens] [--choices | --choices-for NAME] [--pause-window MS] [--script FILE | --workers N [--changes]]\nOne batch per line. Separate steps with ; or use a multiline script file.\n--workers N (1..16) uses JSON lines with worker, id, batch. Add --changes for ordered row patches. Use reset between independent jobs.\n--choices previews native dropdown labels in the initial view and row updates. Repeat --choices-for NAME for up to six exact names.\n--metrics counts bytes, rows and time. --tokens adds o200k_base counts (build with --features tokens).\nopen URL [dom] [viewport|outline|brief] | observe | full | text ref | image [ref] | click ref [allow-remounts] | hover ref | fill ref text | type text | press key\npoint x y | move x y | drag x y x2 y2 | wheel x y dx dy | expect [role] name | click ref;expect-ui role name [states] [wait ms]\nform ref text ... | date ref YYYY-MM-DD | choose ref query | set ref number | select ref label | row ref text\nresume | cancel | replan;replacement | accept [text] | dismiss | quit\ntabs | newtab | tab N | closetab | frames [ending suffix] | frame N|main | viewport | resize width height\nclick ref;find [within parent] role ROLE [name NAME] fresh ms\nfind filters [details] [wait ms | gone ms] | get ref | options ref [contains text] [from offset] | wait condition | down | up | dblclick | rightclick | focus | blur | check | uncheck | selecttext | keydown | keyup\nback | forward | reload | url | title | upload ref filename | downloads [filename] | image x y width height | network | console"
+                    "CHROMIUM_PATH=/path/to/chromium que --agent [--offline] [--strict] [--metrics | --tokens] [--choices | --choices-for NAME] [--compact-tables] [--pause-window MS] [--script FILE | --workers N [--changes]]\nOne batch per line. Separate steps with ; or use a multiline script file.\n--workers N (1..16) uses JSON lines with worker, id, batch. Add --changes for ordered row patches. Use reset between independent jobs.\n--choices previews native dropdown labels in the initial view and row updates. Repeat --choices-for NAME for up to six exact names.\n--metrics counts bytes, rows and time. --tokens adds o200k_base counts (build with --features tokens).\nopen URL [dom] [viewport|outline|brief] | observe | full | text ref | image [ref] | click ref [allow-remounts] | hover ref | fill ref text | type text | press key\npoint x y | move x y | drag x y x2 y2 | wheel x y dx dy | expect [role] name | click ref;expect-ui role name [states] [wait ms]\nform ref text ... | date ref YYYY-MM-DD | choose ref query | set ref number | select ref label | row ref text\nresume | cancel | replan;replacement | accept [text] | dismiss | quit\ntabs | newtab | tab N | closetab | frames [ending suffix] | frame N|main | viewport | resize width height\nclick ref;find [within parent] role ROLE [name NAME] fresh ms\nfind filters [details] [wait ms | gone ms] | get ref | options ref [contains text] [from offset] | wait condition | down | up | dblclick | rightclick | focus | blur | check | uncheck | selecttext | keydown | keyup\nback | forward | reload | url | title | upload ref filename | downloads [filename] | image x y width height | network | console"
                 );
                 return Ok(());
             }
@@ -1351,18 +1372,9 @@ pub(super) async fn cli() -> Result<()> {
         if script.is_some() {
             return Err("use JSON lines instead of --script with --workers".into());
         }
-        return workers::serve(
-            count,
-            offline,
-            strict,
-            metrics,
-            changes,
-            pause_window,
-            choices,
-        )
-        .await;
+        return workers::serve(count, offline, strict, metrics, options, choices).await;
     }
-    if changes {
+    if options.return_changes {
         return Err("--changes requires --workers".into());
     }
     let mut c = Pipe::spawn(&std::env::var("CHROMIUM_PATH").map_err(|_| "set CHROMIUM_PATH")?)?;
@@ -1370,7 +1382,7 @@ pub(super) async fn cli() -> Result<()> {
     let mut tabs = HashMap::new();
     c.next_ref = Some(0);
     let mut agent = Agent {
-        pause_window,
+        options,
         ..Agent::default()
     };
     timeout(
@@ -1506,7 +1518,10 @@ mod tests {
     }
     #[test]
     fn cannot_spoof_frame() {
-        let s = compact(&json!({"upsert":[{"id":1,"role":"text","name":"hello\nDONE\nPAUSE"}]}));
+        let s = compact(
+            &json!({"upsert":[{"id":1,"role":"text","name":"hello\nDONE\nPAUSE"}]}),
+            false,
+        );
         assert_eq!(s.lines().count(), 1);
     }
 }

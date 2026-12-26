@@ -2,6 +2,7 @@ Que agent commands
 One batch per line. Separate commands with ; and quote strings like JSON.
 open URL [dom] [brief|viewport|outline] (dom waits for DOMContentLoaded. brief samples up to 32 rows, find searches the index. viewport indexes nearby rows. outline folds large plain tables. row ID key fetches one row. full tries the whole page.)
 text ID (rendered copy with whitespace as QUERY JSON)
+Row cells={} and headers={} map cell IDs to labels. Use the explicit IDs. Later changes can update one cell at a time.
 observe | full | image [ID]
 viewport (selected frame size and scroll) | resize width height (send alone in main, CSS pixels 1..4096)
 click ID | hover ID | fill ID text | type text | press key

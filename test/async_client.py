@@ -17,6 +17,22 @@ def page(body):
 
 
 class Client(unittest.IsolatedAsyncioTestCase):
+    async def test_compact_table_refs_survive_reset_and_stay_distinct(self):
+        with self.assertRaises(ValueError):
+            AsyncBrowser(compact_tables=1)
+        async with AsyncBrowser(2, offline=True, compact_tables=True, changes=True) as browser:
+            used = set()
+            for worker in [0, 1, 0]:
+                if used and worker == 0:
+                    await browser.run(worker, "reset")
+                reply = await browser.run(worker, page(
+                    '<table><tr><td>Alpha</td><td>Beta</td><td>Gamma</td></tr></table>'))
+                cells = json.loads(reply["text"].split(" cells=")[1].splitlines()[0])
+                rows = [r for r in reply["changes"][0]["nodes"] if r["role"] == "cell"]
+                self.assertEqual(list(cells.items()), [(str(r["id"]), r["name"]) for r in rows])
+                self.assertTrue(used.isdisjoint(cells))
+                used.update(cells)
+
     async def test_optional_dropdown_previews_survive_worker_reset(self):
         with self.assertRaises(ValueError):
             AsyncBrowser(choices="true")

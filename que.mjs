@@ -114,6 +114,7 @@ export class Que {
     offline = false,
     strict = false,
     changes = false,
+    compactTables = false,
     choices = false,
     pauseWindowMs = 0,
     metrics = false,
@@ -122,6 +123,7 @@ export class Que {
     if (!Number.isInteger(workers) || workers < 1 || workers > 16)
       throw new RangeError('Expected 1–16 workers')
     if (!chromium) throw new TypeError('Set CHROMIUM_PATH or pass chromium')
+    if (typeof compactTables !== 'boolean') throw new TypeError('Expected compactTables to be a boolean')
     if (typeof choices !== 'boolean' && (!Array.isArray(choices) || !choices.length ||
         choices.length > 6 || Array.from(choices).some(name =>
           typeof name !== 'string' || !name.trim() || name.includes('\0') || name.length > 1200)))
@@ -137,6 +139,7 @@ export class Que {
     if (offline) args.push('--offline')
     if (strict) args.push('--strict')
     if (changes) args.push('--changes')
+    if (compactTables) args.push('--compact-tables')
     if (choices === true) args.push('--choices')
     if (Array.isArray(choices)) for (const name of choices) args.push('--choices-for', name)
     if (pauseWindowMs) args.push('--pause-window', String(pauseWindowMs))
