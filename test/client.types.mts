@@ -66,7 +66,12 @@ export async function review(q: Que) {
     const { id, next, options } = menu.query
     if (next !== null) await q.options(0, id, { contains: 'Plan', from: next })
     const option = options.find((o) => !o.disabled && !o.clipped && o.label === 'Plan A')
-    if (option) await q.select(0, id, option.label)
+    if (option) {
+      const selection = await q.select(0, id, option.label)
+      const suggestion: string | undefined = selection.query?.options[0]?.label
+      const chosen: string | undefined = match?.selectedLabel
+      void [suggestion, chosen]
+    }
     // @ts-expect-error Discovery returns labels without internal option values.
     void options[0].value
   }

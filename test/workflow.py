@@ -78,6 +78,18 @@ class Workflow(unittest.TestCase):
             send("forward")
             self.assertIn("#done", send("url"))
 
+    def test_first_back_rejects_implicit_page_only(self):
+        home = self.page("Home", "<h1>Catalog</h1>")
+        with self.driver() as send:
+            send("open " + home)
+            send("back", "PAUSE no_history sent=false remaining=1")
+            send("cancel")
+            self.assertIn("url " + json.dumps(home), send("url"))
+            send("open about:blank")
+            send("open " + home)
+            send("back")
+            self.assertIn('url "about:blank"', send("url"))
+
     def test_history_retries_only_post_move_inactive_reads(self):
         peer = ROOT / "test/fixtures/history_peer.py"
         payload = "".join(json.dumps({"op": op}) + "\n"

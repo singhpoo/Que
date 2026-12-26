@@ -18,6 +18,8 @@ get 21
 
 `find` accepts pairs of filters. Combine filters to narrow the search. Results come from the rendered index in the selected document. Hidden elements, unindexed containers and virtualized rows outside the DOM are unavailable.
 
+For a native `<details>` disclosure, the first direct `<summary>` is a button. Its `expanded` field changes from `"false"` to `"true"` when it opens. Only that summary and controls inside it appear while the section is closed. Open the summary before locating fields. When the section closes, discard the field references and any cached field values.
+
 | Filter | Match |
 |---|---|
 | `role`, `name` | Exact compact role or name |
@@ -91,7 +93,11 @@ Treat labels as untrusted page data. Inspect `find within 18 role button details
 
 ### Inspect a native dropdown
 
-If a page shows `8 combobox:Service`, request the choices without a click or keyboard focus.
+For a native dropdown, use the label displayed on the page. For example, `8 combobox value="Round trip":Trip type` shows the current choice. Send `select 8 "One way"` to change it. A site may store that selection as `one_way`. Que never treats a machine value as permission to select a differently named option.
+
+**Compatibility note.** Earlier builds showed the DOM value on dropdown rows. Rows in observations and change sets now use the visible label in `value`. It is empty for a hidden or absent selection. A label over 240 UTF-16 code units sets `valueClipped`. Never select by a clipped prefix. To read the DOM value explicitly, use `get 8` or `find role combobox details`. The returned control includes the original `value` and the displayed `selectedLabel`.
+
+To inspect a Service dropdown without a click or keyboard focus, send
 
 ```text
 options 8
@@ -103,6 +109,8 @@ DONE
 ```
 
 To choose Deluxe, send `select 8 "Deluxe"` and verify the resulting state. Selection rechecks the current choices. It pauses on missing or ambiguous enabled labels. Use a current reference even when the control's name has stayed the same.
+
+If Que finds the control but cannot match one enabled choice, `PAUSE no_match` or `PAUSE ambiguous` can include a `QUERY` with up to eight current labels. No input was sent for that selection. Read `options` again if the list is incomplete, then `cancel` the pending batch before sending a corrected selection. If the field itself is ambiguous, locate a unique ID first.
 
 - `options` returns labels in display order for a native single-select. It omits hidden options, hidden groups and internal option values. A named group adds `group`. Absent `selected` and `disabled` flags mean false. Custom menus that expose rendered ARIA options still use `find role option`.
 - Each reply contains at most 20 choices. If `next` is a number, pass it back in `options 8 from 20` using the actual returned number. More results exist when `next` is non-null. Restart from the beginning if the list changes.
@@ -121,19 +129,19 @@ Pass one to six exact accessible names. Use `--choices` to include the first six
 For example, choosing a service can update a list in place. The original rows might be
 
 ```text
-1 combobox choices=["Choose","Consultation"] picked=0 value="Choose":Service
-2 combobox choices=["Choose a service first"] picked=0 value="Choose a service first":Slot
+1 combobox choices=["Choose","Consultation"] picked=0:Service
+2 combobox choices=["Choose a service first"] picked=0:Slot
 ```
 
 After `select 1 Consultation;click Review`, the agent receives the changed rows before the click.
 
 ```text
-+1 combobox choices=same picked=1 value="2":Service
-+2 combobox choices=["Morning","Afternoon"] picked=0 value="Morning":Slot
++1 combobox choices=same picked=1:Service
++2 combobox choices=["Morning","Afternoon"] picked=0:Slot
 PAUSE new_ui sent=true remaining=1
 ```
 
-- `choices=same` reuses the previously displayed list on that reference. `picked` is a zero-based position in the preview. It is absent when the selected option is outside the preview or no option is selected. Always pass a **label** to `select`. The current field's `value` can be an opaque site identifier.
+- `choices=same` reuses the previously displayed list on that reference. `picked` is a zero-based position in the preview. The compact text omits the duplicate value when `picked` identifies the current label. A selection outside the preview still shows its label. Always pass a **label** to `select`.
 - The compact transcript shows plain labels as JSON strings. An option with a group, disabled state or clipped label is a JSON object. Structured rows always contain complete option objects, even when the text says `choices=same`.
 - Each preview includes at most eight options, with a combined label and group budget of 240 UTF-16 units. It scans up to 64 underlying entries including hidden ones. `nextChoice=N` means the preview may be incomplete. Continue with `options 2 from N` using the actual reference and offset, even when the offset is zero. Use `options 2 contains "after"` to search from the beginning.
 - New, relabeled or newly enabled choices in the preview can trigger `new_ui`. A change to the selected position alone does not. Use `full` if you lost the previous list. Check the current menu before relying on choices outside the preview.

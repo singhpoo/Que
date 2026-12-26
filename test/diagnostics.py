@@ -87,6 +87,23 @@ class Diagnostics(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("TEST_PORTABLE") == "1", "set TEST_PORTABLE=1 for optional engines")
 class Portable(unittest.TestCase):
+    def test_dropdown_labels_and_closed_sections(self):
+        for engine in ["firefox", "webkit"]:
+            with self.subTest(engine=engine):
+                proc = run_agent([
+                    fixture("""<details><summary>Manual</summary>
+                        <input aria-label=Secret value=Hidden></details>
+                        <select aria-label=Type><option value=round_trip>Round trip</option>
+                        <option value=one_way>One way</option></select>"""),
+                    'select Type one_way', 'cancel', 'select Type "One way"',
+                ], engine=engine)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertIn('value="Round trip":Type', proc.stdout)
+                self.assertIn('value="One way":Type', proc.stdout)
+                self.assertIn('PAUSE no_match sent=false', proc.stdout)
+                self.assertEqual(packets("QUERY", proc.stdout)[0]["options"][1]["label"], "One way")
+                self.assertNotRegex(proc.stdout, r"Hidden|Secret|one_way|round_trip")
+
     def test_named_dropdown_preview_and_delta(self):
         for engine in ["firefox", "webkit"]:
             with self.subTest(engine=engine):

@@ -340,6 +340,9 @@ impl ReadMode {
 #[derive(Default)]
 struct Tab {
     controls: controls::State,
+    // Chromium retains the agent's internal startup page in session history.
+    // Identify it by entry ID. A user can explicitly open the same URL.
+    startup_entry: Option<i64>,
     target_id: String,
     frame: Option<String>,
     route: windows::Route,
@@ -1141,6 +1144,13 @@ impl Tab {
                     let mut checked = self.observe_fields(c, delay, &json!([step["ref"]])).await?;
                     checked["edited"] = step["ref"].clone();
                     checked
+                } else if kind == "select"
+                    && matches!(issue.as_str(), Some("no_match" | "ambiguous"))
+                {
+                    // A name may look like an internal value. Offer only the
+                    // current visible labels, never guess or retry the input.
+                    let read = json!({"kind":"options","ref":step["ref"],"from":0,"contains":"","preview":true});
+                    controls::query(self, c, &read).await?
                 } else {
                     self.observe(c, false, delay).await?
                 };
@@ -1194,13 +1204,23 @@ async fn dispatch(c: &mut Pipe, tabs: &mut HashMap<u64, Tab>, q: &V) -> Result<V
                 json!({"targetId":target["targetId"],"flatten":true}),
             )
             .await?;
-        let tab = Tab {
+        let mut tab = Tab {
             target_id: strfield(&target, "targetId")?.to_owned(),
             session: strfield(&attach, "sessionId")?.to_owned(),
             context,
             ..Tab::default()
         };
         tab.setup(c, q, q["offline"] == true).await?;
+        if q["implicitBlank"] == true && std::env::var_os("BROWSER_PORTABLE_ENGINE").is_none() {
+            // Before setup Chromium may still report an uncommitted placeholder
+            // with an empty URL and a different entry ID.
+            let history = c
+                .send(&tab.session, "Page.getNavigationHistory", json!({}))
+                .await?;
+            if history["currentIndex"] == 0 && history["entries"][0]["url"] == "about:blank" {
+                tab.startup_entry = history["entries"][0]["id"].as_i64();
+            }
+        }
         tabs.insert(key, tab);
         c.starting_context = None;
         return Ok(json!({}));

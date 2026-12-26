@@ -58,14 +58,7 @@ impl Worker {
         }
         if self.tabs.is_empty() {
             self.agent.windows.offline = self.offline;
-            send(
-                &mut self.pipe,
-                &mut self.tabs,
-                1,
-                json!({"op":"open","width":1280,"height":720,
-                "scale":1,"offline":self.offline}),
-            )
-            .await?;
+            start_tab(&mut self.pipe, &mut self.tabs, self.offline).await?;
         }
         let key = self.agent.windows.active.unwrap_or(1);
         self.agent

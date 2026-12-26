@@ -90,3 +90,44 @@ test('Back races keep the next click unsent across independent tabs and workers'
     }))
   })
 })
+
+test('Back stops at the first page of a fresh worker and preserves its forward history', async t => {
+  const base = await routes(t)
+  await withQue({ workers: 4, changes: true }, async q => {
+    await Promise.all([0, 1, 2, 3].map(async worker => {
+      for (let round = 0; round < 2; round++) {
+        if (round) await q.done(worker, 'reset')
+        const first = base + '/normal?worker=' + worker
+        await q.open(worker, first)
+        const link = worker % 2 ? base + '/item' : null
+        if (link) await q.open(worker, link)
+        else await q.done(worker, 'click Details')
+        assert.match((await q.done(worker, 'back')).text, /heading:Catalog/)
+        const reply = await q.run(worker, 'back;click Apply')
+        assert.equal(reply.status, 'PAUSE', reply.text)
+        assert.equal(reply.reason, 'no_history', reply.text)
+        assert.equal(reply.dispatched, false)
+        assert.equal(reply.sentInputs, 0)
+        assert.equal(reply.remaining, 2)
+        assert.equal((await q.run(worker, 'url')).text, 'url ' + JSON.stringify(first))
+        assert.match((await q.run(worker, 'full')).text, /status:Draft/)
+        await q.done(worker, 'cancel')
+        assert.match((await q.done(worker, 'forward')).text, /heading:Item/)
+      }
+    }))
+  })
+})
+
+test('an explicitly opened blank page is a real history destination', async t => {
+  const base = await routes(t)
+  await withQue({ workers: 2 }, async q => {
+    await Promise.all([0, 1].map(async worker => {
+      if (worker) await q.open(worker, base + '/normal')
+      await q.open(worker, 'about:blank')
+      await q.open(worker, base + '/item')
+      await q.done(worker, 'back')
+      assert.equal((await q.done(worker, 'url')).text, 'url "about:blank"')
+      assert.match((await q.done(worker, 'forward')).text, /heading:Item/)
+    }))
+  })
+})

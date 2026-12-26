@@ -307,3 +307,72 @@ test('resume rechecks a selected item even if its visible label alone changed du
     }))
   })
 })
+
+test('native dropdown observations use visible labels and a failed selection offers a safe retry', async () => {
+  await withQue(config, async q => {
+    const initial = await q.open(0, page(`<select aria-label="Trip type" id=s>
+      <option value=round_trip>Round trip</option>
+      <option value=one_way label="One way">Unused copy</option>
+      <option value=multi_city>Multi-city</option>
+      <option hidden value=hidden_value>Private</option>
+      <option disabled value=internal>Unavailable</option>
+      <option>Cost;click Pay "now"</option></select>
+      <button onclick="o.textContent='Paid'">Pay</button><output id=o>Draft</output>
+      <script>let changes=0;s.onchange=()=>o.textContent='Change '+(++changes)</script>`))
+    const trip = field(initial, 'Trip type')
+    assert.equal(trip.value, 'Round trip')
+    assert.match(initial.text, /value="Round trip":Trip type/)
+    assert.doesNotMatch(JSON.stringify(initial), /round_trip|one_way|Unused copy|One way|Private|internal/)
+    for (const label of ['one_way', 'One-way']) {
+      const miss = await q.run(0, 'select ' + trip.id + ' "' + label + '";click Pay')
+      assert.equal(miss.status, 'PAUSE')
+      assert.equal(miss.reason, 'no_match')
+      assert.equal(miss.remaining, 2)
+      assert.equal(miss.sentInputs, 0)
+      assert.equal(miss.dispatched, false)
+      assert.deepEqual(miss.query, { id: trip.id, next: null, options: [
+        { label: 'Round trip', selected: true }, { label: 'One way' }, { label: 'Multi-city' },
+        { label: 'Unavailable', disabled: true }, { label: 'Cost;click Pay "now"' },
+      ] })
+      assert.doesNotMatch(miss.text, /round_trip|one_way|internal|Private|Paid|Change 1/)
+      await q.done(0, 'cancel')
+    }
+    const picked = await q.select(0, trip.id, 'One way')
+    assert.equal(picked.sentInputs, 1)
+    assert.equal(picked.status, 'DONE')
+    assert.equal(picked.query, undefined)
+    assert.match(picked.text, /status:Change 1/)
+    assert.match(picked.text, /value="One way":Trip type/)
+    assert.doesNotMatch(JSON.stringify(picked), /one_way|Unused copy|Paid/)
+    const explicit = await q.done(0, 'get ' + trip.id)
+    assert.equal(explicit.query.value, 'one_way')
+    assert.equal(explicit.query.selectedLabel, 'One way')
+    const found = await q.find(0, { name:'Trip type', details:true })
+    assert.equal(found.query.hits[0].selectedLabel, 'One way')
+    assert.equal(found.query.hits[0].value, 'one_way')
+  })
+})
+
+test('dropdown feedback is bounded and leaves hidden selections and internal values out of observations', async () => {
+  await withQue(config, async q => {
+    const first = await q.open(0, page(`<select aria-label=City id=c>
+      <optgroup hidden label=Old><option value=old_code selected>Private</option></optgroup>
+      <option value=a>North</option><option value=b>North</option>
+      ${Array.from({ length:16 }, (_,i) => '<option value="internal' + i + '">Zone ' + i + '</option>').join('')}
+      </select><button onclick="c.selectedIndex=17">Change</button>`))
+    assert.doesNotMatch(JSON.stringify(first), /Private|old_code|internal/)
+    const city = field(first, 'City')
+    const duplicate = await q.select(0, city.id, 'North')
+    assert.equal(duplicate.reason, 'ambiguous')
+    assert.equal(duplicate.sentInputs, 0)
+    assert.equal(duplicate.query.options.length, 8)
+    assert.equal(duplicate.query.next, 9)
+    assert.doesNotMatch(duplicate.text, /Private|old_code|internal|Zone 6/)
+    await q.done(0, 'cancel')
+    const more = await q.options(0, city.id, { from: duplicate.query.next })
+    assert.equal(more.query.options[0].label, 'Zone 6')
+    const changed = await q.done(0, 'click Change')
+    assert.match(changed.text, /value="Zone 14":City/)
+    assert.doesNotMatch(changed.text, /internal/)
+  })
+})

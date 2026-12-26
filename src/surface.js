@@ -242,13 +242,18 @@
       )
         return
       const rect = e.getBoundingClientRect()
+      // A closed disclosure can still yield layout rectangles for its
+      // descendants. Only its first direct summary remains on the page.
+      const collapsed = e.localName === 'details' && !e.open
+      const summary = e.localName === 'summary' && e.parentElement?.localName === 'details' &&
+        e.parentElement.querySelector(':scope > summary') === e
       let r = role(e, style)
       if (e.matches('input.hasDatepicker')) r = 'date'
-      const direct = [...e.childNodes]
+      const direct = collapsed ? '' : [...e.childNodes]
         .filter((n) => n.nodeType === 3)
         .map((n) => n.textContent)
         .join(' ')
-      const leaf =
+      const leaf = !collapsed &&
         [
           'button',
           'switch',
@@ -331,8 +336,12 @@
         if (e === active && e !== document.body) n.focus = true
         if (n.action ? disabled(e) : e.matches(':disabled,[aria-disabled=true]')) n.disabled = true
         if (e.readOnly) n.readonly = true
+        if (summary) n.expanded = String(e.parentElement.open)
         if (temporal(e)) n.inputType = e.type
         if (e.type === 'password') n.masked = true
+        // The select command accepts a label. The ordinary agent view must
+        // show the same spelling, even when the DOM stores a machine code.
+        else if (nativeMenu(e)) displaySelection(e, n)
         else if (
           ['textbox', 'searchbox', 'combobox', 'slider', 'spinbutton', 'date'].includes(r)
         )
@@ -365,9 +374,11 @@
       if (e.shadowRoot) watch(e.shadowRoot)
       // Native popup options have no page hit boxes. A preview belongs
       // to the select row, never to separate clickable references.
-      const popup = e.localName === 'select' && !e.multiple && e.size <= 1 &&
-        style.appearance !== 'base-select'
-      if (!leaf && !calendar && !popup)
+      const popup = nativeMenu(e) && style.appearance !== 'base-select'
+      if (collapsed) {
+        const header = e.querySelector(':scope > summary')
+        if (header) visit(header, parent, all)
+      } else if (!leaf && !calendar && !popup)
         for (const c of (e.shadowRoot || e).children) visit(c, parent, all)
       if (rows.length > 4096) throw tooLarge
       // Bound duplication for deeply nested trees.
@@ -539,6 +550,8 @@
           /^(text|search|password|email|number|tel|url|date|datetime-local|month|time|week)$/.test(e.type)))
     return {
       ...n,
+      // Preserve the DOM value on explicit get and find-details reads.
+      ...(nativeMenu(e) ? { value: tidy(e.value), selectedLabel: n.value } : {}),
       visible: visible(e),
       enabled,
       editable,

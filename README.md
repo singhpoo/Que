@@ -177,7 +177,9 @@ The [Node example](examples/orders.mjs) and [parallel Python example](examples/p
 
 ### Can the agent see dropdown choices before it clicks?
 
-Yes. Use `choices: ['Service', 'Slot']` with the Node client, `choices=['Service', 'Slot']` in Python or `--choices-for Service --choices-for Slot` on the command line. Que includes a [bounded preview](CONTROLS.md#preview-dropdowns-in-the-first-view) in each matching row. If choosing a service changes the available slots, Que can pause before the next input even when the menu itself stays in place.
+For a native dropdown, the ordinary observation now shows the visible label, such as `Round trip`. Use `select 8 "One way"` with the label. A failed match can return the available choices with zero inputs sent. If a test needs the underlying site value, such as `one_way`, request `get 8` or `find role combobox details`. See [reading a dropdown](CONTROLS.md#inspect-a-native-dropdown).
+
+To preview other choices, use `choices: ['Service', 'Slot']` with the Node client, `choices=['Service', 'Slot']` in Python or `--choices-for Service --choices-for Slot` on the command line. Que includes a [bounded preview](CONTROLS.md#preview-dropdowns-in-the-first-view) in each matching row. If choosing a service changes the available slots, Que can pause before the next input even when the menu itself stays in place.
 
 Try `node examples/appointments.mjs`. The [offline example](examples/appointments.mjs) checks the new slots, discards a queued review click and verifies the final selection. Leave previews off for unrelated pages and request individual lists with `options`.
 

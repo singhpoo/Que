@@ -228,6 +228,14 @@ async fn history(tab: &Tab, c: &mut Pipe, op: &str) -> Result<V> {
         let id = history["entries"][index]["id"]
             .as_i64()
             .ok_or("no_history")?;
+        // Hold the entire batch before dispatch. The page and its Forward
+        // entries must remain usable after the agent cancels this Back.
+        if op == "back"
+            && tab.startup_entry == Some(id)
+            && history["entries"][index]["url"] == "about:blank"
+        {
+            return Err("no_history".into());
+        }
         let before = c.history_state(&tab.session);
         entry = Some((id, history["entries"][index]["url"].take(), before.0));
         tab.cmd(c, "Page.navigateToHistoryEntry", json!({"entryId":id}))

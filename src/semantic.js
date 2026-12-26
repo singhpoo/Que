@@ -22,11 +22,20 @@ function offered(option, select) {
   return true
 }
 const optionLabel = (option) => option.label.replace(/\s+/g, ' ').trim()
+function nativeMenu(e) {
+  return e?.localName === 'select' && !e.multiple && e.size <= 1
+}
+function displaySelection(e, row) {
+  const option = e.options[e.selectedIndex]
+  const label = option && offered(option, e) ? optionLabel(option) : ''
+  row.value = label.slice(0, 240).toWellFormed()
+  if (label.length > 240) row.valueClipped = true
+}
 function selectOptions(s) {
   const e = live.get(s.ref)
   if (!previous.has(s.ref) || !visible(e)) return { error: 'stale_ref' }
   if (!e.matches('select:not([multiple])')) return { error: 'unsupported_control' }
-  return optionPage(e, s, false)
+  return optionPage(e, s, s.preview === true)
 }
 function optionPage(e, s, preview) {
   const list = e.options, filter = s.contains.toLocaleLowerCase()
@@ -76,7 +85,7 @@ function previewChoices(rows) {
     if (n.role !== 'combobox' || n.disabled || n.masked || !n.action) continue
     if (choiceNames.length && !choiceNames.includes(n.name)) continue
     const e = live.get(n.id)
-    if (e?.localName !== 'select' || e.multiple || e.size > 1 || !visible(e)) continue
+    if (!nativeMenu(e) || !visible(e)) continue
     remaining--
     let row = previews.get(n)
     if (!row) {

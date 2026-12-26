@@ -45,6 +45,8 @@ Native Chromium reloads check the main document's loader before dispatch. Que wa
 
 ### When a page redirects Back or Forward
 
+In native Chromium, a fresh agent worker starts on an internal blank page. At the first real page, `back` pauses with `no_history` before sending a move to that internal entry. Use `cancel` to discard the held batch. The current page and any Forward destination stay available. Explicitly opened blank pages remain valid destinations. This guard is specific to the worker's startup entry. It does not constrain navigation to a particular site or origin.
+
 A page can change history in a `popstate` handler, even while keeping the same document. After sending `back` or `forward` once, Que checks the destination. If Chromium temporarily reports an inactive page while switching renderers, Que can retry the status read. It never resends the move. When Que observes a different entry or a replaced destination, it returns the current view and pauses with `navigation`, even for a standalone move.
 
 Inspect the snapshot and `url`, then `cancel` if the destination changed. A page can still navigate after the reply. After `outcome_unknown`, check `full` and `url` before deciding what to do. Sending another `back` can skip the page you wanted.

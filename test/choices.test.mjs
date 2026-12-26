@@ -150,3 +150,25 @@ test('previews follow menu order when a new dropdown displaces an old one', asyn
     if (remove.status === 'PAUSE') await q.done(0, 'cancel')
   })
 })
+
+test('a preview names the selection once and keeps the label when it lies beyond the first page', async () => {
+  await withQue(config, async q => {
+    const long = 'Z'.repeat(239) + '😀long'
+    const initial = await q.open(0, page(`<select aria-label=Trip id=s>
+      <option value=round_trip>Round trip</option>${items(10)}
+      <option value=long>${long}</option></select>
+      <button onclick="s.selectedIndex=11">Last</button>`))
+    assert.equal(menus(initial)[0].value, 'Round trip')
+    assert.equal(initial.text.match(/Round trip/g)?.length, 1)
+    assert.doesNotMatch(initial.text, /round_trip|value=/)
+    const middle = await q.select(0, 'Trip', 'Item 9')
+    assert.match(middle.text, /value="Item 9":Trip/)
+    assert.doesNotMatch(middle.text, /picked=/)
+    const last = await q.done(0, 'click Last')
+    const row = last.changes.flatMap(c => c.upsert ?? []).find(n => n.name === 'Trip')
+    assert.equal(row.valueClipped, true)
+    assert.equal(row.value.length, 240)
+    assert(row.value.isWellFormed())
+    assert.match(last.text, /valueClipped/)
+  })
+})

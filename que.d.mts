@@ -29,7 +29,10 @@ export interface Row extends Hit {
   invalid?: string
   valuenow?: string
   scroll?: number
+  /** Ordinary dropdown rows show the selected label. Explicit Control reads expose the DOM value. */
   value?: string
+  /** The displayed dropdown label exceeds the observation limit. */
+  valueClipped?: true
   choices?: readonly Readonly<SelectOption>[]
   nextChoice?: number
   checked?: boolean | 'mixed'
@@ -55,6 +58,8 @@ export interface Change {
 }
 
 export interface Control extends Row {
+  /** Displayed dropdown label on an explicit get or find-details read. */
+  selectedLabel?: string
   visible: boolean
   enabled: boolean
   focused: boolean
@@ -215,7 +220,7 @@ export class Que {
     contains?: string
     from?: number
   }): Promise<Reply<SelectChoices>>
-  select(worker: number, target: number | string, label: string): Promise<Reply>
+  select(worker: number, target: number | string, label: string): Promise<Reply<SelectChoices>>
   viewport(worker: number): Promise<Reply<Viewport>>
   resize(worker: number, width: number, height: number): Promise<Reply<Viewport>>
   set(worker: number, target: number | string, value: number | string): Promise<Reply>

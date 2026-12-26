@@ -419,6 +419,15 @@ fn compact(v: &V) -> String {
                     {
                         continue;
                     }
+                    // A picked index already identifies the visible label.
+                    // Keep the value when the selection lies beyond the preview.
+                    if k == "value"
+                        && n["choices"].as_array().is_some_and(|options| {
+                            options.iter().any(|option| option["selected"] == true)
+                        })
+                    {
+                        continue;
+                    }
                     if k == "checked" && val.is_boolean() {
                         line.push_str(if val == true { " [x]" } else { " [ ]" });
                         continue;
@@ -507,6 +516,16 @@ fn resolve(view: &View, step: &mut V) -> Result<()> {
 async fn send(c: &mut Pipe, tabs: &mut Tabs, key: u64, mut q: V) -> Result<V> {
     q["tab"] = json!(key);
     dispatch(c, tabs, &q).await
+}
+async fn start_tab(c: &mut Pipe, tabs: &mut Tabs, offline: bool) -> Result<V> {
+    send(
+        c,
+        tabs,
+        1,
+        json!({"op":"open","width":1280,"height":720,"scale":1,
+            "offline":offline,"implicitBlank":true}),
+    )
+    .await
 }
 // The compact text is always the model-facing transcript. A host can also
 // request the same ordered row patches without parsing page-controlled text.
@@ -1312,12 +1331,7 @@ pub(super) async fn cli() -> Result<()> {
     };
     timeout(
         Duration::from_secs(15),
-        send(
-            &mut c,
-            &mut tabs,
-            1,
-            json!({"op":"open","width":1280,"height":720,"scale":1,"offline":offline}),
-        ),
+        start_tab(&mut c, &mut tabs, offline),
     )
     .await??;
     agent.windows.offline = offline;
