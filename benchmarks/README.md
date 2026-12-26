@@ -6,17 +6,17 @@ The scripted benchmarks run on a common Chromium headless shell. They measure dr
 
 ## Que and Playwright Rust
 
-Download the [December 26 follow-up](que-rust-followup.html) and open it locally. Switch among four Que builds, change the Playwright read policy, filter 78 tests or export individual trials. Each revision has its own paired run. The [original report](que-vs-playwright-rust.html) retains the additional audit and diagnostic results.
+Download the [December 26 follow-up](que-rust-followup.html) and open it locally. Switch among five Que builds, change the Playwright read policy, filter 78 tests or export individual trials. Each revision has its own paired run. The [original report](que-vs-playwright-rust.html) retains the additional audit and diagnostic results.
 
-With Que `55f5ea2`, the default behavior passed all 630 trials. The token comparison depends on how much the script asks Playwright to return. Time and token totals below use only trials both drivers passed, within each policy.
+With Que `2cf22b5`, the default behavior passed all 630 trials. The token comparison depends on how much the script asks Playwright to return. Time and token totals below use only trials both drivers passed, within each policy.
 
 | Playwright read policy | Que passed | Rust passed | Que time | Rust time | Que observation tokens | Rust observation tokens |
 |---|---:|---:|---:|---:|---:|---:|
-| Targeted | 630/630 | 602/630 | 48.80 s | 94.56 s | 104,327 | 80,408 |
-| Scoped snapshot | 372/372 | 369/372 | 35.29 s | 65.27 s | 59,071 | 128,358 |
-| Full snapshot | 450/450 | 447/450 | 41.86 s | 75.17 s | 75,846 | 402,235 |
+| Targeted | 630/630 | 603/630 | 49.18 s | 92.86 s | 104,394 | 80,414 |
+| Scoped snapshot | 372/372 | 369/372 | 35.66 s | 66.10 s | 59,071 | 128,358 |
+| Full snapshot | 450/450 | 447/450 | 42.24 s | 75.51 s | 75,816 | 402,235 |
 
-The scoped and full runs cover fewer tasks. Que used its usual initial view and changes with dropdown previews off. The same Rust binding scored 602 to 605 of 630 across the four targeted runs. The largest source of misses was a scaled cross-site frame. See the [Rust comparison guide](rust/README.md) for the policies and the [interruption benchmark](ASYNC.md#modal-and-loading-dialog-follow-up) for the earlier dialog results.
+The scoped and full runs cover fewer tasks. Que used its usual initial view and changes with dropdown previews off. The same Rust binding scored 602 to 605 of 630 across the five targeted runs. The largest source of misses was a scaled cross-site frame. See the [Rust comparison guide](rust/README.md) for the policies and the [interruption benchmark](ASYNC.md#modal-and-loading-dialog-follow-up) for the earlier dialog results.
 
 ## Run locally
 
@@ -95,6 +95,23 @@ The [menu benchmark](choices.mjs) runs five tasks on four workers. It rotates th
 The [field benchmark](fields.mjs) edits a menu, date or range, then queues a simulated order. Twelve cases change the field before the next click. Four cases leave it intact. The page counts orders independently. The candidate must hold every changed order, refuse a blind resume and submit each unchanged order exactly once.
 
 Both scripts write results and binary hashes under `benchmarks/runs/<name>/report.json`. Use the [form examples](../examples/appointments.mjs) to try the menu workflow in a single session.
+
+### First page and travel forms
+
+Compare the previous release with `2cf22b5` or a later local build. Set `FRAME_HEADLESS_SHELL` as above. Both checks use synthetic pages with no account or booking service. Supply a fresh run name, round count, worker count, baseline and candidate.
+
+```sh
+base=$(mktemp -d)
+git archive 55f5ea2 | tar -x -C "$base"
+(cd "$base" && sh build.sh --locked)
+sh build.sh --locked
+node benchmarks/first-page.mjs first-page 30 16 "$base/bin/que" bin/que
+node benchmarks/travel-forms.mjs travel-forms 12 4 "$base/bin/que" bin/que
+```
+
+The [first-page check](first-page.mjs) cycles through five cases on a loopback server. Back should pause at the first page, including after a return from a document or a same-page history change. Back should still reach an explicitly opened `about:blank`. The check verifies the resulting URL, confirms queued clicks stay unsent and counts Chromium history commands. Use a multiple of ten rounds to balance build order across cases.
+
+The [travel check](travel-forms.mjs) opens and closes a date picker, counts controls inside closed panels and selects a trip type by its visible label. Two invalid selections must leave Submit unsent. The script recovers by reading the available labels and trying the correct one. Each of six cases runs on all workers in each round. The tokenizer counts returned text after timing ends. Both reports contain binary hashes and per-worker results in `benchmarks/runs/<name>/report.json`.
 
 ## Optional live websites
 
