@@ -1,8 +1,42 @@
-# Browser decisions
+# How to evaluate a browser agent with Que
 
-[See the independent Sol 6.2 trials and follow-up experiments](RESULTS.md).
+Give an agent a goal and a live browser. The [test applications](tasks.mjs) generate receipts from the actions the agent takes. The [grader](grade.mjs) checks for one exact receipt in the final status, rejects earlier invalid submissions and disallows reloads. The agent’s own verdict has no effect on its score.
 
-Compare independent agents making their own decisions. The operator receives one task goal and one command at a time. [The three offline tasks](tasks.mjs) cover an asynchronous schedule, an unexpected price revision and a workspace with several switches. Each app computes a receipt from its actual state. [The grader](grade.mjs) checks the final result and rejects a reset after an incorrect submission. A model's own verdict does not affect the score.
+[Run the scripted fare demo](../../README.md#try-it-locally) · [Compare drivers](#run-one-matched-pair) · [See measured results](RESULTS.md)
+
+## Run one agent evaluation
+
+From the repository root, use Node.js 22+, stable Rust and a Chromium headless shell. Choose a new session name for each run. This example uses `fare01`. The runner needs the development dependencies, even for a Que-only trial.
+
+```sh
+sh build.sh --locked
+npm ci --ignore-scripts
+export FRAME_HEADLESS_SHELL="/absolute/path/to/chrome-headless-shell"
+node benchmarks/decisions/run.mjs fare01 que fares
+```
+
+When the first terminal prints `Ready fare01`, leave it running. In a second terminal, print just the task goal for the agent.
+
+```sh
+node --input-type=module -e "import { tasks } from './benchmarks/decisions/tasks.mjs'; console.log(tasks.fares.goal)"
+```
+
+Give the agent that goal, the [operator instructions](#operator-instructions) and the session name. Keep the fixture, expected receipt and previous runs private. The runner makes no model calls. Your agent or host sends the following first request once, then uses the same command with each new decision in place of `start`.
+
+```sh
+node benchmarks/decisions/ask.mjs fare01 start
+```
+
+Return each observation to the agent. If it chooses a click, substitute the numeric reference it saw, for example `'click 12'`. The evaluation runner accepts a [restricted set of commands](#operator-instructions). Native batches using control names belong in the [driver](../../NATIVE.md), outside this runner.
+
+When the agent finishes, send `finish` once. Check the grade after the runner exits. In CI, read `passed` explicitly because a completed session can have a failing grade.
+
+```sh
+node benchmarks/decisions/ask.mjs fare01 finish
+node -e "const r = require('./benchmarks/runs/decisions-fare01/report.json'); console.log(r.task, r.passed); process.exitCode = r.passed === true ? 0 : 1"
+```
+
+If a test fails, compare `turns` with `finalView` in the report. Check the last dispatched input, any pending commands and the final receipt before changing the prompt or the agent’s retry logic.
 
 ## Run one matched pair
 

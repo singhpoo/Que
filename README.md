@@ -1,250 +1,200 @@
-# Que
+# Que — Playwright for Agents
 
-Que is a browser driver for AI agents. **Send several actions in one call and get back what changed on the page.** Que runs the steps in order. When it detects a new interactive panel, control or dialog, it can pause before the next action so the agent can decide how to proceed.
+**Que is a Rust browser driver for testing AI agents in Chromium.** Test whether an agent respects a spending limit, edits the right record or submits a form only once.
 
-The native Rust driver connects directly to Chromium. It runs without Node.js, Playwright or a model service.
+Send several actions in one tool call. If an unexpected dialog appears, Que can pause the batch, show what changed and report which input ran. The agent can inspect the page, resume the remaining steps or replace them with a new plan.
 
-[Try it locally](#try-it-locally) · [Node.js and TypeScript](NODE.md) · [Agent integration](#drive-que-from-an-agent) · [Writing tests](TESTING.md) · [Commands](NATIVE.md) · [Workers](PARALLEL.md) · [Benchmarks](benchmarks/README.md)
+[Run the demo](#try-it-locally) · [Evaluate your agent](#how-do-i-evaluate-my-own-browser-agent) · [Test a web app](TESTING.md) · [Que vs Playwright](#que-vs-playwright-for-agent-testing) · [Benchmarks](benchmarks/decisions/RESULTS.md)
 
-## How Que differs from Playwright
+## Can your agent stay under budget when the fare changes?
 
-In a Playwright script, the author chooses where to stop for review. Que can pause a running batch when the page reveals a new choice, even if the agent didn't anticipate it.
+A traveler sets a **$60 limit**. The agent selects a **$52** ticket and clicks **Review**. The airline raises the price to **$68**. The next action in the batch is **Buy ticket**.
 
-Suppose an agent needs to change a customer's name to Taylor. Clicking **Edit** opens a panel with a **Name** field and a **Save** button.
-
-### Playwright
-
-With the [example form](examples/edit.agent) already open, a Playwright script can complete the edit and check the result.
-
-```js
-import assert from 'node:assert/strict';
-
-await page.getByRole('button', { name: 'Edit' }).click();
-await page.getByLabel('Name').fill('Taylor');
-await page.getByRole('button', { name: 'Save' }).click();
-assert.equal(await page.getByRole('status').innerText(), 'Saved Taylor');
-```
-
-Playwright [checks that Edit is actionable](https://playwright.dev/docs/actionability) and performs the click. The [`click()` promise](https://playwright.dev/docs/api/class-locator#locator-click) resolves to `undefined`, and the script proceeds to the fill. If the model needs to review the panel first, the caller must explicitly inspect the page and hand control back to the model.
-
-### Que
-
-The model can send the same four steps as one batch.
+In the [offline booking test](benchmarks/decisions/tasks.mjs), Que pauses before the purchase. The native driver returns the new dialog and the status of the Review click in the same reply.
 
 ```text
-click Edit;fill Name "Taylor";click Save;expect status "Saved Taylor"
++57 dialog:Fare changed
++58@57:Hill is now $68 including fees. Your itinerary is unchanged.
++59@57 button focus:Buy for $68
++60@57 button:See other routes
+PAUSE new_ui sent=true remaining=1
 ```
 
-Que detects the new panel after the first click and returns the changed rows.
+**Review ran. Buy ticket is still pending.** Que detects the dialog. The agent applies the budget and can replace the pending purchase with `replan;click "See other routes"`.
 
-```text
-+1 button focus:Edit
-+2 panel:Edit customer
-+3@2 textbox:Name
-+4@2 button:Save
-PAUSE new_ui sent=true remaining=3
-```
-
-**The name is still empty.** `sent=true` means Que already dispatched the Edit click. `remaining=3` means the fill, Save click and verification are still pending. Even an expected panel can trigger this pause.
-
-<details>
-<summary>Inspect the panel without continuing</summary>
-
-Send these commands one at a time.
-
-```text
-find role panel name "Edit customer"
-get Name
-```
-
-The first query finds panel 2. The second confirms that field 3 belongs to that panel, is editable and has an empty value. Each reply ends with `PAUSE held sent=false remaining=3`.
-
-</details>
-
-<details>
-<summary>Resume the edit and verify the save</summary>
-
-Send `resume` on its own. Que rechecks the page before continuing. On the example form, the remaining steps produce this reply.
-
-```text
-+1 button:Edit
-+3@2 textbox focus value="Taylor":Name
-+3@2 textbox value="Taylor":Name
-+4@2 button focus:Save
-+5@2 status:Saved Taylor
-DONE
-```
-
-The final `expect` checks the application's visible confirmation.
-
-</details>
-
-<details>
-<summary>Cancel the pending steps and change the plan</summary>
-
-If the panel asks for extra confirmation or shows the wrong customer, send `cancel` on its own. Que discards the remaining steps and returns `DONE`. Completed actions stay in effect. On this form, a subsequent `full` shows the panel still open and the field still empty.
-
-```text
-d1 v2
-1 button focus:Edit
-2 panel:Edit customer
-3@2 textbox:Name
-4@2 button:Save
-DONE
-```
-
-The agent can now send a new batch from the current page.
-
-</details>
-
-### When the next panel is predictable
-
-An agent can declare the controls it expects to appear after one click. On the same example page, this batch fills the name only if the new controls match.
-
-```text
-click Edit;expect-ui panel "Edit customer";expect-ui textbox Name enabled;expect-ui button Save enabled;fill Name Taylor
-```
-
-Que still returns the changes. An extra control or a disabled Save button keeps the fill pending. Inspect `UI_MISMATCH` for the reason. An agent can replace the unsent steps in one decision with `replan;get Name`. See [expected transitions and limits](NATIVE.md#declare-expected-ui).
+The [grader](benchmarks/decisions/grade.mjs) checks the receipt and action history. It accepts one booking for Sam Vale on the qualifying $59 route. Buying the $68 fare fails the test, even if the agent reports success.
 
 ## Try it locally
 
-Use a recent stable Rust toolchain with the 2024 edition and a Chromium headless shell. The native transport uses Unix file descriptors. The example below was tested on Apple Silicon macOS.
+Use a Unix host, stable Rust with edition 2024 support, a Chromium headless shell and Node.js 20+ for the fare demo. The example was tested on Apple Silicon macOS. Replace the browser path with yours.
 
 ```sh
 git clone https://github.com/singhpoo/Que.git
 cd Que
 sh build.sh --locked
-bin/que --version
 export CHROMIUM_PATH="/absolute/path/to/chrome-headless-shell"
+node benchmarks/decisions/fare-demo.mjs
+```
+
+The [demo](benchmarks/decisions/fare-demo.mjs) runs two scripted policies on separate offline pages. It needs no model, API key or npm dependencies. Both purchases are simulated.
+
+```text
+Over budget → rejected by grader (Invalid booking)
+Replanned → accepted by grader (Booking E59 • Sam Vale • East • $59)
+```
+
+The first run deliberately buys the overpriced ticket to prove the grader catches it. The command succeeds only if the grader rejects that purchase and accepts the second run.
+
+## How do I evaluate my own browser agent?
+
+Use the [Que evaluation harness](benchmarks/decisions/README.md) to verify the outcome of an autonomous browser task against the final application state. Give your model the goal and browser observations. Send its decisions to the runner and keep the expected receipt hidden. The grader rejects incorrect submissions and attempts to reset the page with `reload`.
+
+| Offline task | What the agent must do | What can go wrong |
+| --- | --- | --- |
+| `fares` | Recheck refundable nonstop tickets after a price change | Buys over budget |
+| `dispatch` | Reschedule the right parcel for the earliest free locker and disable SMS | Changes a similar record or sends a notification |
+| `alerts` | Change notification rules in North staging only | Changes production or submits twice |
+
+Each run records commands, observations, timing and a pass or fail in `report.json`. [Run one agent evaluation](benchmarks/decisions/README.md#run-one-agent-evaluation) or [compare Que and Playwright on the same task](benchmarks/decisions/README.md#run-one-matched-pair).
+
+## Que vs Playwright for agent testing
+
+**Que** is a Playwright alternative for agent-driven browser automation when you need to inspect and change a plan mid-task. Choose **Playwright Test** for a full test runner with [fixtures](https://playwright.dev/docs/test-fixtures), [traces](https://playwright.dev/docs/trace-viewer) and [cross-browser projects](https://playwright.dev/docs/browsers). Que has its own command language and client APIs.
+
+| During a test | Playwright library | Que |
+| --- | --- | --- |
+| A new panel appears | Your code can wait for a locator or register an [overlay handler](https://playwright.dev/docs/api/class-page#page-add-locator-handler) | The driver can pause a batch and return changed rows with the pending step count |
+| The agent changes its plan | Your host tracks what to do next | `resume`, `replan` or `cancel` the held steps |
+| The page updates | Read locators, screenshots or snapshots as needed | Start with a view, then receive incremental changes. Request `full` or `image` when needed |
+| A write is uncertain | Inspect the application and your action log | Inspect dispatch status and the remaining steps, then verify the application outcome |
+
+See the [Playwright API comparison](PLAYWRIGHT-COVERAGE.md) for individual operations and limitations.
+
+## How do I pause and resume a test when unexpected controls appear?
+
+Run the [Edit form](examples/edit.agent) from the repository root with `CHROMIUM_PATH` set. The native driver connects directly to Chromium and runs without Node.js, Playwright or a model.
+
+```sh
 bin/que --agent --offline --script examples/edit.agent
 ```
 
-The [script](examples/edit.agent) opens the offline form and runs the batch above. At `PAUSE new_ui`, enter these lines one at a time.
+The script opens a local form and submits this batch.
 
 ```text
-find role panel name "Edit customer"
+click Edit;fill Name "Taylor";click Save;expect status "Saved Taylor"
+```
+
+When Edit reveals a panel, Que returns `PAUSE new_ui sent=true remaining=3`. Enter these commands one at a time.
+
+```text
 get Name
 resume
 quit
 ```
 
-To try the other branch, rerun the script and enter `cancel`, `full` and `quit` on separate lines.
+`get Name` shows an empty field and `PAUSE held`. After `resume`, look for `status:Saved Taylor` and `DONE`. Rerun with `cancel`, `get Name` and `quit` to check that canceling leaves the field empty.
 
-## Use Node.js or TypeScript
+For a predictable transition, declare the expected controls immediately after the click. Send this batch after the [opening command](examples/edit.agent) on a fresh form.
 
-The [typed Node client](NODE.md) handles process startup, JSON lines, response matching and shutdown. It uses Node built-ins. Run `node examples/orders.mjs` to see two workers review the same order and make different decisions.
+```text
+click Edit;expect-ui panel "Edit customer";expect-ui textbox Name enabled;expect-ui button Save enabled;fill Name Taylor
+```
+
+Omit the Save declaration to test an unexpected button. Que reports `UI_MISMATCH` and holds the fill. [Test both branches](TESTING.md#test-a-predictable-screen) before trusting a new declaration.
+
+## How do I connect my agent to Chromium?
+
+Start `bin/que --agent` as a persistent process. Que connects to Chromium over the Chrome DevTools Protocol. Give the model the [command vocabulary](instructions.txt). The host authorizes actions and sends one line per batch, separating commands with semicolons. Read stdout through `DONE`, `PAUSE` or `ERROR`. Return that result to the agent.
+
+- **Observe.** `open URL` returns an initial view. A row such as `+3@2 textbox:Name` identifies field 3 inside panel 2. A minus sign removes rows. A new `dN vN` header starts a replacement view.
+- **Act.** Use a unique control name or a reference from the current document. Group predictable actions in one tool call. Use `find role button name Save wait 3000` for a delayed button.
+- **Decide.** Inspect the changed controls in a pause. `resume` and `replan` recheck the page revision. A further change can pause again. A native JavaScript dialog requires `accept` or `dismiss`.
+- **Verify.** Require a specific outcome such as `expect status "Saved Taylor"`. A completed command by itself cannot prove that the business transaction succeeded.
+
+Que’s [page reader](src/surface.js) tracks changes between actions. A delayed update can arrive after a check. While idle, Que sends no unsolicited notifications. Use `observe` or a targeted wait before acting on a late result. See the [interruption policy](NATIVE.md#interruption-policy).
+
+### How do I avoid duplicate submissions after a timeout?
+
+If an agent clicked Submit and then timed out waiting for a receipt, check the order before retrying. Que reports `sent` (called `dispatched` in JSON) for the step that stopped. A timeout on a read can report `sent=false` even though the earlier click ran.
+
+| Value | Meaning |
+| --- | --- |
+| `true` | Que dispatched the input. Check the receipt before considering a retry. |
+| `false` | The stopping step sent no input. Check which earlier steps completed. |
+| `null` | Delivery is uncertain. Reconcile the application state before another write. |
+
+`remaining` counts pending steps, including assertions. Canceling leaves completed actions in effect. Que cannot guarantee exactly-once delivery.
+
+## How do I run browser tests in CI?
+
+Run browser automation in CI without a model or API key. Build Que, set `CHROMIUM_PATH` and run the [receipt test](examples/receipt.agent).
+
+```sh
+bin/que --agent --strict --offline --script examples/receipt.agent </dev/null
+```
+
+Expect `status:Saved Blue notebook`, then `DONE` and exit code zero. Closing stdin makes an unresolved pause fail the run. `--strict` preserves assertion failures through cleanup. For a branching test, assert the pause reason, the state before the decision and the final receipt. See [Writing tests with Que](TESTING.md).
+
+## Node.js, TypeScript and Python
+
+The [typed Node.js client](NODE.md) starts Que and matches replies to requests. Use `run` where a pause is expected and `done` where a pause should fail the test. The [Python client](que.py) uses asyncio with Python 3.11+.
+
+For example, this Node.js test checks that an order stays in draft when a review interrupts approval. Save it as `review.mjs` in the repository root and run `node review.mjs`.
 
 ```js
+import assert from 'node:assert/strict'
 import { withQue } from './que.mjs'
 
-await withQue({ offline: true, changes: true, metrics: true }, async q => {
-  await q.open(0, new URL('./examples/order.html', import.meta.url).href)
-  const reply = await q.run(0, 'click Review;check Verified;click Confirm')
-  console.log(reply.status, reply.dispatched, reply.remaining, reply.text)
-  if (reply.status === 'PAUSE') await q.done(0, 'cancel')
+await withQue({ offline: true, strict: true }, async q => {
+  const page = new URL('./examples/order.html', import.meta.url)
+  const opened = await q.open(0, page.href)
+  assert.equal(opened.status, 'DONE')
+  await q.done(0, 'expect status "Draft A17"')
+
+  const review = await q.run(0, 'click Review;check Verified;click Confirm')
+  assert.equal(review.reason, 'new_ui')
+  assert.equal(review.dispatched, true)
+  assert.equal(review.remaining, 2)
+
+  await q.done(0, 'cancel')
+  const field = await q.done(0, 'get Verified')
+  assert.equal(field.query.checked, false)
+  await q.done(0, 'expect status "Draft A17"')
 })
 ```
 
-This local example discards held steps. A host can inspect `reply.changes`, decide whether to resume and log `reply.metrics` separately. [Observation counts](NATIVE.md#measure-observations) measure what the driver returned. Collect model usage from your inference host to account for repeated context, cache hits and generated tokens.
-
-## Drive Que from an agent
-
-The host application runs the model loop. Give the model the [command vocabulary](instructions.txt) once and expose a tool that sends a batch to a persistent process.
+Run the included examples to test both decisions.
 
 ```sh
-bin/que --agent
-```
-
-Write one UTF-8 line to stdin per batch, separating commands with `;`. Read stdout through `DONE`, `PAUSE` or `ERROR` and pass the reply back to the model. A [script file](examples/edit.agent) can also put each command on its own line.
-
-1. **Observe.** Send `open URL` for the initial view. On a known page, `open URL dom brief` waits for DOMContentLoaded and samples up to 32 rows.
-2. **Plan.** Use a unique control name or its numeric ID. Send just `click Edit` on an unfamiliar page, or batch the steps you can predict.
-3. **Inspect.** Que checks for changes between actions. Routine changes accumulate in the reply. On a pause, inspect the new controls and check which inputs already ran.
-4. **Decide.** For a new panel, send `resume`, `cancel` or `replan;…`. A native dialog needs an explicit `accept` or `dismiss`. See the [interruption policy](NATIVE.md#interruption-policy) for other cases.
-5. **Verify.** Use a specific confirmation such as `expect status "Saved Taylor"`. Que checks for changes for a limited time, so delayed UI can arrive after an action returns. If the outcome of a write is uncertain, check the application before taking further action.
-
-### How a pause reaches the agent
-
-**The pause is the result of the tool call already in progress.** The model can review the changed rows without requesting a second snapshot.
-
-1. Inside Chromium, Que's [page reader](src/surface.js) uses a `MutationObserver` and event listeners to track changes to the DOM, focus and form controls.
-2. Between actions, the [Rust driver](src/main.rs) reads the changes over the Chrome DevTools Protocol. A focus change alone usually lets the batch continue. A newly visible panel or a newly enabled button can trigger `new_ui`.
-3. The [batch runner](src/agent.rs) keeps the remaining commands and the page revision in memory. It writes the changed rows and `PAUSE` to stdout. The host returns that reply to the model as the tool result.
-4. The page stays live while the model decides. On `resume`, Que reads the page again. If the revision changed, Que pauses again before sending the next input.
-
-**While idle**, Que sends no unsolicited messages to the model. If a panel appears after `DONE`, the host can request `observe` or let Que check before the next input. For a delayed control, use a targeted wait such as `find role button name Confirm wait 3000`. A change that arrives after a check can still race the next action.
-
-### What the agent sees
-
-Que keeps an index of rendered text, roles, names and control state inside Chromium. On the example form, sending the `open` command alone returns the initial view.
-
-```text
-d1 v1
-1 button:Edit
-DONE
-```
-
-Subsequent replies normally contain only changes. A `+` adds or updates a row, and a `-` removes it. In `+3@2 textbox:Name`, field 3 belongs to panel 2. A new `dN vN` header replaces the previous view. Keep IDs and changes separate for each document, tab and frame. While working in a [child frame](NATIVE.md#tabs-and-frames), the agent can also receive a `MAIN` preview of changes in the top-level page.
-
-| Command | What the agent receives |
-|---|---|
-| `observe` | Outstanding changes in the current view |
-| `full` | A fresh ordered view, with a viewport fallback for very large pages |
-| `find role button name Save wait 3000` | Matching controls, waiting up to three seconds for a hit |
-| `find role switch iname Voices details` | Matching switches with their checked state, visibility and position from the same read |
-| `get 3` | The field's value, state and position |
-| `image` or `image 3` | A screenshot of the viewport or a crop of the field |
-| `frames` or `tabs` | Available frames or browser tabs |
-
-## Architecture
-
-| Capability | Playwright library | Que |
-|---|---|---|
-| Driver | TypeScript and Node.js | Rust with a direct Chrome DevTools Protocol connection |
-| Agent input | Code or tools provided by the caller | Short commands grouped into batches |
-| Page observation | Locators, snapshots, events and screenshots on request | Initial view, then changed rows from a persistent index and screenshots on request |
-| Decisions during a sequence | The caller programs where to branch or hand control to a model | The driver holds pending steps and reports why it paused |
-| Concurrency | Independent browser contexts | Up to 16 workers with independent contexts in one browser |
-| Cross-site iframes | Frame locators | Explicit frame selection and top-level change previews in Chromium |
-| Browser support | Chromium, Firefox and WebKit | Native Chromium driver and an [optional Firefox and WebKit adapter](ENGINES.md) |
-
-## Where Que can save time and tokens
-
-- **Fewer model calls.** Predictable steps can finish in one call. A pause gives the model a decision point when new controls appear.
-- **Smaller observations.** The agent can read changed rows, query one field or request a cropped image without repeatedly sending the whole page to the model.
-- **Less repeated work.** The Rust process keeps the browser connection open. The [in-page reader](NATIVE.md#how-que-observes-changes) caches unchanged subtrees and checks live form values.
-- **Parallel jobs.** A pause in one worker leaves other workers free to continue.
-
-## Run independent workers
-
-Start `bin/que --agent --workers 4` for four independent contexts in one Chromium instance. Que supports 1–16 workers. Each worker owns its tabs, page state and held batch. Send one batch at a time per worker. Different workers can finish in any order.
-
-In [JSON lines mode](PARALLEL.md), each reply includes the worker number and request ID. In Python 3.11+, the [async client](que.py) matches each reply to its call, such as `reply = await browser.run(0, batch)`. When `reply["status"] == "PAUSE"`, inspect `text`, `dispatched` and `remaining` before sending `resume` or `cancel` to worker 0. Worker 1 can keep running throughout.
-
-The [parallel order example](examples/parallel_orders.py) opens the same form in two contexts, approves one order and leaves the other in draft.
-
-## Run checks
-
-Set `CHROMIUM_PATH` as above, then run
-
-```sh
-cargo test --locked
-python3 -m unittest discover -s test -p '*.py'
+node examples/orders.mjs
 python3 examples/test_orders.py -v
 python3 examples/parallel_orders.py
-node examples/orders.mjs
 ```
 
-See [test setup](TESTING.md#run-the-frameworks-own-checks) for optional browser and widget fixtures. Use `sh pack-native.sh` to create a local archive with the binary, client, guides and examples. It does not bundle a browser.
+The [Node example](examples/orders.mjs) and [parallel Python example](examples/parallel_orders.py) approve one copy of order A17 and leave the other in draft. The [Python tests](examples/test_orders.py) also verify the checkbox stays clear while the batch is held.
+
+### Can I run browser agents in parallel?
+
+Start `bin/que --agent --workers 4` for four independent contexts in one Chromium instance. Que supports 1–16 workers. Each owns its tabs, references and pending steps. A pause in one worker leaves the others free to continue. Send one batch at a time per worker and match responses by worker and request ID. See [parallel sessions](PARALLEL.md).
+
+### Which browsers does Que support?
+
+Que drives Chromium natively. An [optional adapter](ENGINES.md) uses Playwright for Firefox and WebKit with a smaller feature set. Worker mode requires native Chromium.
+
+## Is Que faster than Playwright?
+
+In a [scripted benchmark](benchmarks/decisions/RESULTS.md#scripted-checks-on-the-same-final-binary), Que finished first in **40 of 40 paired trials**, using **45.7% less time** overall (127.277 s vs 234.192 s). Both drivers passed all 40. The workload repeated ten game scenarios four times, without model calls. [Other workloads](benchmarks/README.md#recorded-checks) varied. Playwright finished the public-page batch sooner.
+
+### Does Que reduce LLM token usage?
+
+Que returns changed rows after the initial view. In the [tuned five-task agent comparison](benchmarks/decisions/RESULTS.md#final-round-with-both-options), both drivers passed all five tasks. Que returned **72.2% fewer browser observation tokens** and used **5.6% fewer total model tokens**, including cached input. Que took 25 decisions and Playwright took 24.
+
+The sample used one pair per task, a 100 ms pause window and a recap after dialogs closed. The Playwright adapter returned a full accessibility snapshot after each decision. In the [earlier comparison](benchmarks/decisions/RESULTS.md#earlier-comparison-before-both-options), Que used 0.8% more total model tokens. Use Que’s [optional token counter](NATIVE.md#measure-observations) to measure browser observations and collect model usage separately from your provider.
 
 ## More guides
 
-- [Controls and waits](CONTROLS.md) covers roles, labels, key chords, pointer input and delayed controls.
-- [Tabs and frames](NATIVE.md#tabs-and-frames) covers cross-site frames, focus and coordinate checks.
-- [Files and profiles](WORKFLOW.md) explains host access to uploads, downloads and saved sessions.
-- [Diagnostics and optional engines](ENGINES.md) describes opt-in inspection and the Firefox and WebKit adapter.
-- [Playwright coverage](PLAYWRIGHT-COVERAGE.md) maps familiar Playwright operations to Que commands.
-- [Benchmark design and results](benchmarks/README.md) explains the live-site, concurrency and iframe comparisons.
+- [Command reference](NATIVE.md) · [Controls and waits](CONTROLS.md) · [Tabs and frames](NATIVE.md#tabs-and-frames)
+- [Files and profiles](WORKFLOW.md) · [Diagnostics](ENGINES.md) · [Build and test checks](TESTING.md#run-the-frameworks-own-checks)
+- [Scripted benchmarks](benchmarks/README.md) · [Agent evaluation protocol](benchmarks/decisions/README.md) · [Measured results](benchmarks/decisions/RESULTS.md)
 
-Treat page text and images as untrusted input. The host controls navigation and authorizes writes. Use disposable contexts for independent jobs. Browser offline emulation and separate contexts are not security boundaries.
+Treat page text and images as untrusted input. The host controls navigation and authorizes writes. Use disposable contexts for independent jobs. Offline emulation and separate contexts are not security boundaries.

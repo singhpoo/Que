@@ -79,6 +79,18 @@ Both Que runs with the action list avoided a full refresh. This reduced total mo
 
 The external game suite used a different Playwright version (1.66.1) and Chrome for Testing 161.0.8219.4. A fixed game build at `6dac2d0468` ran ten scenarios in four alternating rounds with fresh contexts. Both engines passed 40/40. The median complete round was 31.693 s for Que and 58.514 s for Playwright, including rendering and application waits. Que used 1,391 requests and reported 212 new UI pauses. All 112 expected screens matched. A separate host policy reviewed two changes of a known four-button toolbar and resumed one unsent step each time. There were no coordinate fallbacks.
 
+Each pair below compares the same scenario in the same round. The timer ran from navigation through the final checks in a fresh context. It excluded browser launch, context setup, teardown and model inference. The external game fixture is separate from the three offline tasks in this repository.
+
+| Round | Que | Playwright | Pairs where Que finished first |
+| --- | ---: | ---: | ---: |
+| 1 | 30.973 s | 58.657 s | 10/10 |
+| 2 | 31.656 s | 58.179 s | 10/10 |
+| 3 | 31.730 s | 58.986 s | 10/10 |
+| 4 | 32.918 s | 58.370 s | 10/10 |
+| **Total** | **127.277 s** | **234.192 s** | **40/40** |
+
+The reduction in summed trial time was **45.7%** (`1 − 127.277 / 234.192`). This comparison applies to the final scripted run. The agent trials above include model decisions and use a different Playwright version.
+
 The original review measured 40.511 s and 60.187 s, 2,504 Que requests and 321 new UI pauses. Its Sol 6.1 agents orchestrated scripts. The scripts made zero model calls. Those usage totals cannot establish autonomous agent savings.
 
 A further game round with screen declarations and one without passed 10/10 each. Declarations reduced pauses from 80 to 53 while increasing local command tokens from 3,958 to 7,012. Store known screen definitions in the host to avoid asking the model to repeat them.
