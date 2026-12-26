@@ -4,20 +4,21 @@
 
 ## Start here
 
-- [Browser agent testing](https://singhpoo.github.io/Que/): Run the local fare test and inspect four checkout outcomes.
-- [Que vs Browser Use, Playwright and playwright-rust](https://singhpoo.github.io/Que/compare/): Choose a driver, agent or test runner.
-- [Source repository](https://github.com/singhpoo/Que): Native driver and client examples.
+- [Browser agent testing](https://singhpoo.github.io/Que/) — Run the local fare test and inspect four checkout outcomes.
+- [Que vs Browser Use, Playwright and playwright-rust](https://singhpoo.github.io/Que/compare/) — Choose a driver, agent or test runner.
+- [Source repository](https://github.com/singhpoo/Que) — Native driver and client examples.
 
 ## Testing and integration
 
-- [Agent evaluation protocol](https://github.com/singhpoo/Que/blob/main/benchmarks/decisions/README.md): Provide a goal, collect decisions and grade final application state.
-- [Checkout cases](https://github.com/singhpoo/Que/blob/main/benchmarks/decisions/checkout.test.mjs): Verify stale quotes, missing receipts and order counts with a local server.
-- [CI and test guide](https://github.com/singhpoo/Que/blob/main/TESTING.md): Test fixed or branching flows.
-- [Command reference](https://github.com/singhpoo/Que/blob/main/NATIVE.md): Check input dispatch, holds and recovery.
-- [Node.js and TypeScript](https://github.com/singhpoo/Que/blob/main/NODE.md): Use the typed client.
-- [Python and parallel sessions](https://github.com/singhpoo/Que/blob/main/PARALLEL.md): Run independent contexts.
+- [Agent evaluation protocol](https://github.com/singhpoo/Que/blob/main/benchmarks/decisions/README.md) — Provide a goal, collect decisions and grade final application state.
+- [Checkout cases](https://github.com/singhpoo/Que/blob/main/benchmarks/decisions/checkout.test.mjs) — Verify stale quotes, missing receipts and order counts with a local server.
+- [CI and test guide](https://github.com/singhpoo/Que/blob/main/TESTING.md) — Test fixed or branching flows.
+- [Command reference](https://github.com/singhpoo/Que/blob/main/NATIVE.md) — Check input dispatch, holds and recovery.
+- [Node.js and TypeScript](https://github.com/singhpoo/Que/blob/main/NODE.md) — Use the typed client.
+- [Python and parallel sessions](https://github.com/singhpoo/Que/blob/main/PARALLEL.md) — Run independent contexts.
 
 ## Measurements
 
-- [Scripted browser trials](https://github.com/singhpoo/Que/blob/main/benchmarks/README.md): Time, success counts and observation volume for specific workloads.
-- [Agent trials](https://github.com/singhpoo/Que/blob/main/benchmarks/decisions/RESULTS.md): Model decisions and token counts. Browser timing alone cannot establish model cost.
+- [Que c8f5508 and Playwright Rust trial data](https://singhpoo.github.io/Que/compare/que-c8f5508.csv) contains 630 paired trials. [How to read the columns](https://singhpoo.github.io/Que/compare/#trial-data) explains which pairs enter the totals.
+- [Scripted browser trials](https://github.com/singhpoo/Que/blob/main/benchmarks/README.md) — Time, success counts and observation volume for specific workloads.
+- [Agent trials](https://github.com/singhpoo/Que/blob/main/benchmarks/decisions/RESULTS.md) — Model decisions and token counts. Browser timing alone cannot establish model cost.

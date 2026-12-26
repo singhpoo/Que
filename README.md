@@ -4,7 +4,7 @@
 
 Send several actions in one tool call. When an unexpected dialog appears, Que can pause the batch and return the changed controls, the input it dispatched and the number of pending steps. Your agent can inspect the page, resume, cancel or replan.
 
-[Run the demo](#try-it-locally) · [Evaluate your agent](#how-do-i-evaluate-my-own-browser-agent) · [Test a web app](TESTING.md) · [Compare tools](BROWSER-AGENT-TESTING.md#which-tool-should-i-use) · [Benchmarks](benchmarks/README.md)
+[Replay the fare change](https://singhpoo.github.io/Que/) · [Run locally](#try-it-locally) · [Evaluate your agent](#how-do-i-evaluate-my-own-browser-agent) · [Test a web app](TESTING.md) · [Compare tools](BROWSER-AGENT-TESTING.md#which-tool-should-i-use) · [Benchmarks](benchmarks/README.md)
 
 ## Can your agent stay under budget when the fare changes?
 
@@ -72,7 +72,7 @@ Each run records commands, observations, timing and a pass or fail in `report.js
 | The page updates | Read locators, screenshots or snapshots as needed | Start with a view, then receive incremental changes. Request `full` or `image` when needed |
 | A write is uncertain | Inspect the application and your action log | Inspect dispatch status and the remaining steps, then verify the application outcome |
 
-Writing tests in Rust? [Compare Que with playwright-rust](BROWSER-AGENT-TESTING.md#que-vs-playwright-and-playwright-rust) or [look up a Playwright operation](PLAYWRIGHT-COVERAGE.md).
+[Compare Que, Browser Use, Playwright and playwright-rust](https://singhpoo.github.io/Que/compare/) or [look up a Playwright operation](PLAYWRIGHT-COVERAGE.md).
 
 ## How do I pause and resume a test when unexpected controls appear?
 

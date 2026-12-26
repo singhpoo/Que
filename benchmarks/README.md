@@ -6,6 +6,8 @@ The scripted benchmarks run on a common Chromium headless shell. They measure dr
 
 ## Que and Playwright Rust
 
+View the [comparison charts](https://singhpoo.github.io/Que/compare/#benchmarks) or [download the 630 trials as CSV](https://singhpoo.github.io/Que/compare/que-c8f5508.csv) for Que `c8f5508`. Each row covers one trial. Blank fields mean the read policy did not run. [Check the totals](https://singhpoo.github.io/Que/compare/#trial-data) using only the rows both drivers passed for that policy.
+
 Download the [December 26 follow-up](que-rust-followup.html) and open it locally. Switch among seven Que builds, change the Playwright read policy, filter 78 tests or export individual trials. Each revision has its own paired run. The [original report](que-vs-playwright-rust.html) retains the additional audit and diagnostic results.
 
 Que `c8f5508` passed all 630 scripted trials. The token comparison depends on how much the script asks Playwright to return. Time and token totals below use only trials both drivers passed within each policy.

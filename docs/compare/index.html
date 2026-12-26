@@ -54,6 +54,22 @@
       },
       "isPartOf": {
         "@id": "https://singhpoo.github.io/Que/#website"
+      },
+      "hasPart": {
+        "@id": "https://singhpoo.github.io/Que/compare/#trial-data"
+      }
+    },
+    {
+      "@type": "Dataset",
+      "@id": "https://singhpoo.github.io/Que/compare/#trial-data",
+      "name": "Que c8f5508 and Playwright Rust on 630 Chromium trials",
+      "description": "Browser timings, observation tokens and pass flags for 78 scripted tests with targeted reads, scoped snapshots and full snapshots. Only shared passes contribute to time and token comparisons.",
+      "url": "https://singhpoo.github.io/Que/compare/#benchmarks",
+      "isBasedOn": "https://github.com/singhpoo/Que/blob/fa0dd65b05ae998a4157b3bae75a9f3c31651504/benchmarks/que-rust-followup.html",
+      "distribution": {
+        "@type": "DataDownload",
+        "encodingFormat": "text/csv",
+        "contentUrl": "https://singhpoo.github.io/Que/compare/que-c8f5508.csv"
       }
     }
   ]
@@ -75,7 +91,7 @@
 <main id="main">
   <div class="wrap compare-intro">
     <p class="kicker">Choosing a browser tool</p>
-    <h1>Que vs Browser Use, <br>Playwright and <em>playwright-rust.</em></h1>
+    <h1>Que vs Browser&nbsp;Use, <br>Playwright and <em>playwright-rust.</em></h1>
     <p class="lead">Browser Use supplies a browser agent. Playwright runs tests you define. Que runs batches of browser actions and hands unexpected choices back to your agent.</p>
   </div>
   <section class="wrap compare-list" aria-label="Tool comparison">
@@ -86,6 +102,7 @@
     <article id="playwright"><h2>Que vs Playwright</h2><div>
       <p>Use <a href="https://playwright.dev/docs/browsers">Playwright Test</a> for a cross-browser test suite with fixtures, assertions and traces. Its <a href="https://playwright.dev/docs/test-agents">Test Agents</a> can help plan, generate and repair tests.</p>
       <p>Use Que to inspect an agent’s decision mid-task. Playwright checks whether a button is <a href="https://playwright.dev/docs/actionability">actionable</a>. Your test can check the price before clicking. Que can also interrupt a batch when a new dialog appears, return the changed rows and keep later steps pending.</p>
+      <p>In <a href="https://github.com/singhpoo/Que/blob/main/benchmarks/decisions/RESULTS.md#scripted-checks-on-the-same-final-binary">40 scripted game trials</a>, both drivers passed every time. Que used 45.7% less time overall. JavaScript Playwright finished a separate <a href="https://github.com/singhpoo/Que/blob/main/benchmarks/README.md#recorded-checks">public-page batch</a> sooner. Neither benchmark included a model.</p>
       <a class="textlink" href="https://github.com/singhpoo/Que/blob/main/PLAYWRIGHT-COVERAGE.md">Compare individual operations <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3M4 3h9v9" stroke="currentColor" stroke-width="1.65" fill="none"/></svg></a>
     </div></article>
     <article id="playwright-rust"><h2>Que vs playwright-rust</h2><div>
@@ -97,7 +114,7 @@
     <div class="wrap">
       <p class="kicker">Scripted Chromium tests</p>
       <h2>Is Que faster than Playwright Rust?</h2>
-      <p class="measure">In the targeted run, Que passed 630 of 630 trials and Playwright Rust passed 607. Que finished first in 583 of their 607 shared successes and used <strong>46.5% less total browser time</strong>. A scaled cross-site iframe accounted for 18 of the 23 misses.</p>
+      <p class="measure">In the targeted run, Que passed 630 of 630 trials and Playwright Rust passed 607. On the 607 trials both drivers passed, Que finished first 583 times and used <strong>46.5% less total browser time</strong> (49.04 s vs 91.63 s). One scaled cross-site iframe test accounted for 18 of the 23 misses.</p>
       <div class="chart">
         <div class="chart-head"><h3>Observation tokens by read policy</h3><span class="small">Total over shared successes</span></div>
         <div class="legend"><span>Que</span><span>Playwright Rust</span></div>
@@ -114,8 +131,13 @@
       </div>
       <p class="measure"><strong>The read policy changes the result.</strong> Targeted Playwright Rust reads returned 23.4% fewer tokens than Que. With full snapshots, Que returned 81.2% fewer tokens. The three policies covered different task sets. Compare the two drivers within each row.</p>
       <p class="small measure">Que build <a href="https://github.com/singhpoo/Que/commit/c8f5508">c8f5508</a> · Playwright 1.64.1 · playwright-rs 0.20.1 · Chromium 156. Scripted trials exclude model inference and token counting from timing.</p>
+      <details id="trial-data" class="measure">
+        <summary>How can I verify the numbers?</summary>
+        <p>The CSV contains one row for each of 630 trials across 78 tests. Each driver or read policy has a pass flag, elapsed milliseconds and observation tokens. A blank means the policy did not run on that trial. A zero in a pass column means it failed.</p>
+        <p>For targeted reads, keep the rows where both <code>que_passed</code> and <code>rust_targeted_passed</code> equal 1. Sum each side’s time and tokens over those 607 rows. Repeat with <code>rust_scoped_passed</code> or <code>rust_full_passed</code> for the other policies. The CSV comes from the <code>entry</code> rows in the <a href="https://github.com/singhpoo/Que/blob/fa0dd65b05ae998a4157b3bae75a9f3c31651504/benchmarks/que-rust-followup.html">original seven-build report</a>.</p>
+      </details>
       <div class="links">
-        <a class="button" href="https://github.com/singhpoo/Que/blob/main/benchmarks/README.md#que-and-playwright-rust">See the measurements <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3M4 3h9v9" stroke="currentColor" stroke-width="1.65" fill="none"/></svg></a>
+        <a class="button" href="que-c8f5508.csv" download>Download 630 trials (CSV) <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v11m-5-5 5 5 5-5M3 15v3h14v-3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg></a>
         <a class="textlink" href="https://github.com/singhpoo/Que/blob/main/benchmarks/rust/README.md">Reproduce the comparison <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3M4 3h9v9" stroke="currentColor" stroke-width="1.65" fill="none"/></svg></a>
       </div>
     </div>
