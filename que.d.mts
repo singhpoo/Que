@@ -180,6 +180,7 @@ export interface Reply<T = Query> extends Packet {
   queries: T[]
   query?: T
   blocker?: Blocker
+  unconfirmedRef?: number
 }
 
 export type Failure = Packet & Partial<Omit<Reply, 'status'>> & { status: 'ERROR' }

@@ -122,6 +122,16 @@ To choose Deluxe, send `select 8 "Deluxe"` and verify the resulting state. Selec
 
 Use `date Visit 2027-04-16` to invoke the separate calendar action on a supported jQuery UI datepicker. Use `fill Visit ""` to clear an optional native date. A new control can still interrupt the next field.
 
+### Review a changed field
+
+Suppose the agent sends `select Plan Deluxe;fill Visit 2027-04-16;click Review`. A booking site might refresh its plans when the date changes. The option at the same position can now represent another service.
+
+Que checks the selected option, its label, group and value after the edit and again before the next queued input. It also checks native date, time and range edits against the field's current type, value and validity. The checks carry through consecutive form edits, reads, waits and a reviewed pause in that batch. They end at the next action outside the edits. A new plan starts with fresh conditions.
+
+`PAUSE value_unconfirmed` means Que could not confirm the edit. A simultaneous `new_ui` interruption can also include `UNCONFIRMED 8`, where `8` is the affected field. The edit may already have fired page handlers. Inspect `options 8` or `get 8` and any receipt, then `cancel` before issuing a fresh plan. `resume` and `replan` return `cancel_required`. A changed revision can pause earlier with `state_changed`.
+
+These checks cannot prevent a later page change or undo an event. Keep the final submission separate and verify its result.
+
 ## Interact
 
 | Command | Behavior |

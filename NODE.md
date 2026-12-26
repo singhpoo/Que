@@ -54,6 +54,8 @@ async function chooseService(q, worker, label) {
 
 Use `q.options(worker, id, { contains: label, from: next })` to continue a long list. Each reply includes at most 20 choices. See the [native controls guide](CONTROLS.md#inspect-a-native-dropdown) for visibility rules and the option fields.
 
+If `reply.unconfirmedRef` is present, review that field even when `reply.reason` is `'new_ui'`. For example, a date change may have replaced the service selected earlier in the same batch. `reply.dispatched` describes the current step, while `reply.sentInputs` includes earlier edits. Use `q.options` for a dropdown or `q.run(worker, 'get ' + reply.unconfirmedRef)` for a field. Inspect the result and `await q.done(worker, 'cancel')` before sending a new plan. [When Que rechecks an edit](CONTROLS.md#review-a-changed-field)
+
 ## Measure the page and review interruptions
 
 ```js

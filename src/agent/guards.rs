@@ -21,6 +21,33 @@ pub(super) fn input(kind: &str) -> bool {
         )
 }
 
+// Keep confirmations on the next queued input, including across reads,
+// waits and a reviewed pause. Carry them through form edits, then stop at
+// the next action. A fresh plan never inherits the old plan's conditions.
+pub(super) fn carry_edits(steps: &mut VecDeque<V>, step: &V, result: &V) {
+    if result["edited"].is_null()
+        && (!step["verify_fields"].is_array()
+            || !matches!(step["kind"].as_str(), Some("fill" | "type" | "choose")))
+    {
+        return;
+    }
+    let Some(next) = steps
+        .iter_mut()
+        .skip(1)
+        .find(|s| s["kind"].as_str().is_some_and(input))
+    else {
+        return;
+    };
+    let mut fields = step["verify_fields"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if result["edited"].is_u64() && !fields.contains(&result["edited"]) {
+        fields.push(result["edited"].clone());
+    }
+    next["verify_fields"] = V::Array(fields);
+}
+
 impl View {
     pub(crate) fn row_context(&self, reference: u64) -> Option<V> {
         let mut pos = *self.positions.get(&reference)?;

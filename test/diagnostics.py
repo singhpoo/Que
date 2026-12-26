@@ -86,6 +86,20 @@ class Diagnostics(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("TEST_PORTABLE") == "1", "set TEST_PORTABLE=1 for optional engines")
 class Portable(unittest.TestCase):
+    def test_replaced_dropdown_option_holds_the_order(self):
+        for engine in ["firefox", "webkit"]:
+            with self.subTest(engine=engine):
+                proc = run_agent([
+                    fixture("""<select aria-label=Plan onchange="this.options[1].value='other'">
+                        <option>Basic</option><option>Pro</option></select>
+                        <button onclick="o.textContent='Sent'">Order</button><output id=o>Draft</output>"""),
+                    "select Plan Pro;click Order", "full", "cancel",
+                ], engine=engine)
+                self.assertEqual(proc.returncode, 0, (proc.stdout, proc.stderr))
+                self.assertIn("PAUSE value_unconfirmed sent=true remaining=1", proc.stdout)
+                self.assertIn("UNCONFIRMED ", proc.stdout)
+                self.assertNotIn("status:Sent", proc.stdout)
+
     def test_responsive_layout(self):
         for engine in ["firefox", "webkit"]:
             with self.subTest(engine=engine):

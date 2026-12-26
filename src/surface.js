@@ -777,10 +777,6 @@
   // Return one coherent observation and answer in the same renderer turn.
   // The host applies the patch first and pauses before the following step.
   async function probe(step, ms, floor) {
-    if (step.kind === 'blocker') {
-      const patch = await take(false, 0, null, floor)
-      return {patch, answer: blocker(step.ref)}
-    }
     if (step.kind === 'resize') {
       // A media query can reveal controls without a DOM mutation. Force a
       // layout scan after the resize event, keeping the usual delta format.
@@ -794,9 +790,13 @@
     // A frequently updated page can be dirty again by the time a separate
     // target request arrives. Resolve a *previously unsent* click in the same
     // renderer turn as the patch. Rust must accept the patch before dispatch.
-    if (step.kind === 'click') {
+    if (step.kind === 'click' || step.kind === 'blocker' || step.kind === 'confirm') {
       const ref = step.ref, element = live.get(ref), box = bounds.get(element)
       const patch = await take(false, ms, null, floor)
+      const failed = unconfirmed(step.verify_fields)
+      if (failed != null) return {patch, failed}
+      if (step.kind === 'confirm') return {patch, answer:true}
+      if (step.kind === 'blocker') return {patch, answer:blocker(ref)}
       const answer = element && element === live.get(ref)
         ? target(ref, 'recheck', true, box) : {error:'stale_ref'}
       return {patch, answer}

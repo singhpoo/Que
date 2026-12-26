@@ -313,6 +313,7 @@ impl Tab {
     // Do not generalize this to keys, a name lookup, frames or post-click UI.
     fn permits_remount(&self, step: &V, delta: &V) -> bool {
         step["allow_remounts"] == true
+            && delta["unconfirmed"].is_null()
             && step["kind"] == "click"
             && self.frame.is_none()
             && self.controls.modifiers() == 0
@@ -390,6 +391,23 @@ impl Tab {
         self.observe_scope(cdp, ReadMode::requested(full), wait, None, None)
             .await
     }
+    // Verify native edits in the same call that reads the next delta. The
+    // host knows only which references need checking, never private labels
+    // or option values from the renderer's confirmation records.
+    async fn observe_fields(&mut self, c: &mut Pipe, wait: u32, fields: &V) -> Result<V> {
+        if !fields.is_array() {
+            return self.observe(c, false, wait).await;
+        }
+        let read = json!({"kind":"confirm","verify_fields":fields});
+        let mut probe = controls::Probe::new(&read);
+        let mut out = self
+            .observe_scope(c, ReadMode::Changes, wait, None, Some(&mut probe))
+            .await?;
+        if out["answer"] != true && out["reason"].is_null() {
+            out["reason"] = json!("value_unconfirmed");
+        }
+        Ok(out)
+    }
     async fn observe_scope(
         &mut self,
         cdp: &mut Pipe,
@@ -421,6 +439,12 @@ impl Tab {
                     query.unwrap().checkpoint(&self.view, &packet);
                     let mut out =
                         self.apply(cdp, packet["patch"].take(), ReadMode::Changes, false)?;
+                    if packet["failed"].is_u64() {
+                        out["unconfirmed"] = packet["failed"].take();
+                        if out["reason"].is_null() {
+                            out["reason"] = json!("value_unconfirmed");
+                        }
+                    }
                     // Read-only answers can accompany a UI interruption.
                     // Never carry an answer across a popup or navigation.
                     if out["reason"].is_null() || out["reason"] == "new_ui" {
@@ -779,12 +803,12 @@ impl Tab {
                 // Check once after a short grace period, then only on timeout.
                 // Read the cover and the delta in the same renderer turn.
                 check_cover = limit;
-                let read = json!({"kind":"blocker","ref":step["ref"]});
+                let read = json!({"kind":"blocker","ref":step["ref"],"verify_fields":step["verify_fields"]});
                 let mut probe = controls::Probe::new(&read);
                 self.observe_scope(c, ReadMode::Changes, 0, None, Some(&mut probe))
                     .await?
             } else {
-                self.observe(c, false, 16).await?
+                self.observe_fields(c, 16, &step["verify_fields"]).await?
             };
             if update["reason"].is_string() && !self.permits_remount(step, &update) {
                 break update;
@@ -887,6 +911,9 @@ impl Tab {
             delta["revision"] = json!(self.view.rev);
             if out["reason"].is_string() {
                 delta["reason"] = out["reason"].take();
+            }
+            if out["unconfirmed"].is_u64() {
+                delta["unconfirmed"] = out["unconfirmed"].take();
             }
             out = delta;
         }
@@ -993,8 +1020,9 @@ impl Tab {
                 self.cmd(c, "Page.captureScreenshot", args).await
             }
             "input" => {
-                if q["prepared"] != true {
-                    let mut before = self.read(c, false).await?;
+                let step = &q["step"];
+                if q["prepared"] != true || step["verify_fields"].is_array() {
+                    let mut before = self.observe_fields(c, 0, &step["verify_fields"]).await?;
                     if !before["reason"].is_null()
                         || before["revision"] != q["revision"]
                         || before["document"] != q["document"]
@@ -1003,7 +1031,6 @@ impl Tab {
                         return Ok(before);
                     }
                 }
-                let step = &q["step"];
                 let kind = strfield(step, "kind")?;
                 let delay = match kind {
                     "wheel" | "drag" => WAIT_FOR_SCROLL,
@@ -1026,12 +1053,14 @@ impl Tab {
                     windows::translate(self, c, &mut point).await?;
                 }
                 let issue;
+                let mut native_edit = false;
                 let mut sent = true;
                 {
                     let mode = self
                         .eval(c, &format!("surface.prepare({step})"), true)
                         .await?;
                     if mode == "ready" || mode == "calendar" {
+                        native_edit = mode == "ready" && kind != "choose";
                         if kind == "choose" || mode == "calendar" {
                             let mut action = step.clone();
                             action["kind"] = json!(if kind == "choose" { "fill" } else { "click" });
@@ -1064,7 +1093,16 @@ impl Tab {
                         issue = mode;
                     }
                 }
-                let mut out = self.observe(c, false, delay).await?;
+                let mut out = if native_edit && issue.is_null() {
+                    let mut checked = self.observe_fields(c, delay, &json!([step["ref"]])).await?;
+                    checked["edited"] = step["ref"].clone();
+                    checked
+                } else {
+                    self.observe(c, false, delay).await?
+                };
+                if issue == "value_unconfirmed" || (native_edit && issue == "new_ui") {
+                    out["unconfirmed"] = step["ref"].clone();
+                }
                 if issue.is_string() && out["reason"].is_null() {
                     out["reason"] = issue
                 }

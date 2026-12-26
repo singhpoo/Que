@@ -194,6 +194,15 @@ async function calendar(e, iso) {
       return 'month_unconfirmed'
   }
 }
+// Keep the option and its private value in this renderer. A list may be
+// rebuilt at exactly the same selectedIndex by an input or change handler.
+const edits = new WeakMap()
+function unconfirmed(refs) {
+  return refs?.find(ref => {
+    const e = live.get(ref)
+    return !e?.isConnected || !edits.get(e)?.()
+  })
+}
 async function semantic(s) {
   const e = live.get(s.ref)
   if (!visible(e)) return 'stale_ref'
@@ -202,8 +211,8 @@ async function semantic(s) {
   if (s.kind === 'date' && e.matches('.hasDatepicker'))
     return calendar(e, value)
   if (!safePoint(e)) return 'occluded'
-  let prop = 'value',
-    wanted = value
+  const type = e.type
+  let prop = 'value', wanted = value, sameOption
   if (s.kind === 'select' && e.matches('select:not([multiple])')) {
     const label = value.replace(/\s+/g, ' ').trim().toLocaleLowerCase()
     const options = [...e.options].filter(
@@ -211,7 +220,15 @@ async function semantic(s) {
     )
     if (options.length !== 1) return options.length ? 'ambiguous' : 'no_match'
     prop = 'selectedIndex'
-    wanted = options[0].index
+    const [choice] = options
+    const group = choice.parentElement
+    const groupName = group.label
+    const original = choice.value
+    wanted = choice.index
+    sameOption = () => e.options[wanted] === choice && choice.selected &&
+      choice.value === original && optionLabel(choice).toLocaleLowerCase() === label &&
+      choice.parentElement === group && group.label === groupName &&
+      !disabled(choice) && offered(choice, e)
   } else if (s.kind === 'set' && e.matches('input[type=range]')) {
     if (!value.trim() || !Number.isFinite(+value)) return 'invalid_number'
     wanted = String(+value)
@@ -223,9 +240,15 @@ async function semantic(s) {
   const test = e.cloneNode(true)
   test[prop] = wanted
   if (test[prop] !== wanted || !test.validity.valid) return 'value_out_of_range'
+  const matches = () => e.type === type && e[prop] === wanted &&
+    (!sameOption || sameOption())
+  const confirmed = () => visible(e) && !disabled(e) && matches() && e.validity.valid
   e[prop] = wanted
   e.dispatchEvent(new Event('input', { bubbles: true, composed: true }))
   if (!visible(e) || changedElsewhere(e)) return 'new_ui'
+  if (!matches()) return 'value_unconfirmed'
   e.dispatchEvent(new Event('change', { bubbles: true }))
-  return e[prop] === wanted ? null : 'value_unconfirmed'
+  if (!confirmed()) return 'value_unconfirmed'
+  edits.set(e, confirmed)
+  return null
 }

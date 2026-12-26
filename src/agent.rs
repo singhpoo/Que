@@ -416,6 +416,7 @@ fn compact(v: &V) -> String {
     for (k, prefix) in [
         ("query", "QUERY "),
         ("blocker", "BLOCKER "),
+        ("unconfirmed", "UNCONFIRMED "),
         ("url", "url "),
         ("title", "title "),
         ("downloads", "downloads "),
@@ -593,6 +594,7 @@ impl Agent {
         let first = batch[0]["kind"].as_str().unwrap();
         let mut location = (1, first.to_owned(), V::Null);
         let mut mismatch = None;
+        let mut unconfirmed = None;
         let mut receipt = None;
         let replacing = first == "replan";
         let resuming = first == "resume" || replacing;
@@ -1052,8 +1054,13 @@ impl Agent {
                 }
             }
             let blocked = input && r["dispatched"] == false;
+            if r["unconfirmed"].is_u64() || r["reason"] == "value_unconfirmed" {
+                self.cancel_only = true;
+                unconfirmed = r["unconfirmed"].as_u64();
+            }
             if input && r["dispatched"] == true {
                 sent_inputs += 1;
+                guards::carry_edits(&mut batch, &s, &r);
             }
             dispatched = if input {
                 r["dispatched"].clone()
@@ -1138,6 +1145,9 @@ impl Agent {
         }
         if let Some(detail) = mismatch {
             reply["mismatch"] = detail;
+        }
+        if let Some(reference) = unconfirmed {
+            reply["unconfirmedRef"] = json!(reference);
         }
         if let Some(candidate) = receipt
             && status == "DONE"

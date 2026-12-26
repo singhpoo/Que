@@ -53,6 +53,8 @@ export async function review(q: Que) {
   if (match?.enabled) await q.click(0, match.id, { allowRemounts: true, expect: expected })
   const light = await q.find(0, { name: 'Save' })
   const menu = await q.options(0, 'Service', { contains: 'Plan' })
+  const failed: number | undefined = menu.unconfirmedRef
+  void failed
   if (menu.status === 'DONE' && menu.query) {
     const { id, next, options } = menu.query
     if (next !== null) await q.options(0, id, { contains: 'Plan', from: next })

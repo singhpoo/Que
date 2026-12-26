@@ -171,3 +171,139 @@ test('a date edit that opens another control pauses a form before the next field
     await q.done(0, 'cancel')
   })
 })
+
+test('a reused option index or changed constraint cannot authorize a queued order', async () => {
+  await withQue(config, async (q) => {
+    for (const [kind, event, handler] of [
+      ['select', 'onchange', "this.options[1].value='other'"],
+      ['select', 'oninput', "this.options[1].text='Another'"],
+      ['select', 'oninput', 'this.options[1].remove();this.selectedIndex=1'],
+      ['select', 'onchange', 'this.options[1].disabled=true'],
+      ['select', 'onchange', "this.options[1].parentElement.label='Other group'"],
+      ['select', 'onchange', "queueMicrotask(()=>this.options[1].value='changed')"],
+      ['date', 'onchange', "this.min='2029-01-01'"],
+      ['date', 'onchange', "this.setCustomValidity('Unavailable')"],
+      ['range', 'onchange', "this.step='3'"],
+    ]) {
+      const attr = event + '="' + handler + '"'
+      const control = kind === 'select'
+        ? `<select aria-label=Plan ${attr}><option>Choose</option>
+             <optgroup label=Standard><option value=d>Deluxe</option><option value=x>Other</option></optgroup>
+           </select>`
+        : `<input type=${kind} aria-label=Plan ${attr}>`
+      const open = await q.open(0, page(control + `<button onclick="o.textContent='Ordered'">Order</button>
+        <output id=o>Draft</output>`))
+      const ref = field(open, 'Plan').id
+      const cmd = kind === 'select' ? 'select Plan Deluxe' : kind === 'date' ? 'fill Plan 2028-05-15' : 'set Plan 11'
+      const blocked = await q.run(0, cmd + ';click Order')
+      assert.equal(blocked.reason, 'value_unconfirmed', handler + ' ' + blocked.text)
+      assert.equal(blocked.sentInputs, 1)
+      assert.equal(blocked.remaining, 1)
+      assert.equal(blocked.unconfirmedRef, ref)
+      assert.match(blocked.text, new RegExp('UNCONFIRMED ' + ref + '\\b'))
+      assert.equal((await q.run(0, 'resume')).reason, 'cancel_required')
+      assert.match((await q.run(0, 'full')).text, /status:Draft/)
+      await q.done(0, 'cancel')
+    }
+  })
+})
+
+test('recheck earlier edits across reads, a wait and an unsent click blocked by a mask', async () => {
+  await withQue({ ...config, workers: 3 }, async (q) => {
+    await Promise.all([0, 1, 2].map(async (worker) => {
+      const change = worker === 2 ? '' : "s.options[1].label='Replacement'"
+      const cover = worker === 1 ? 'mask.hidden=false;setTimeout(()=>mask.remove(),330)' : ''
+      const open = await q.open(worker, page(`<select id=s aria-label=Plan><option>Basic</option>
+          <option value=7>Deluxe</option></select>
+        <input aria-label=When type=date onchange="setTimeout(()=>{${change}},120);${cover}">
+        <button onclick="o.textContent='Ordered'">Order</button>
+        <output id=o>Draft</output><div id=mask hidden style="position:fixed;inset:0">Loading</div>`))
+      const actions = 'select Plan Deluxe;fill When 2028-05-15;'
+      const reads = worker === 1 ? '' : 'get When;wait 260;'
+      const result = await q.run(worker, actions + reads + 'click Order')
+      if (worker === 2) {
+        assert.equal(result.status, 'DONE', result.text)
+        assert.equal(result.sentInputs, 3)
+        assert.match(result.text, /status:Ordered/)
+      } else {
+        assert.equal(result.reason, 'value_unconfirmed', result.text)
+        assert.equal(result.dispatched, false)
+        assert.equal(result.sentInputs, 2)
+        assert.equal(result.remaining, 1)
+        assert(result.text.includes('UNCONFIRMED ' + field(open, 'Plan').id))
+        assert.equal((await q.run(worker, 'resume')).reason, 'cancel_required')
+        assert.match((await q.run(worker, 'full')).text, /status:Draft/)
+        await q.done(worker, 'cancel')
+        // A fresh plan can inspect and choose from the new labels.
+        assert.equal((await q.options(worker, 'Plan')).query.options[1].label, 'Replacement')
+      }
+    }))
+  })
+})
+
+test('an intentional second choice supersedes the first confirmation', async () => {
+  await withQue(config, async (q) => {
+    await q.open(0, page(`<select id=s aria-label=Plan><option>Basic</option>
+      <option value=7>Deluxe</option></select><button onclick="o.textContent=s.value">Order</button>
+      <output id=o>Draft</output>`))
+    const result = await q.done(0, 'select Plan Deluxe;select Plan Basic;click Order')
+    assert.equal(result.sentInputs, 3)
+    assert.match(result.text, /status:Basic/)
+  })
+})
+
+test('an interrupted native event cannot continue with the old queued input', async () => {
+  await withQue(config, async (q) => {
+    const opened = await q.open(0, page(`<select aria-label=Plan oninput="this.options[1].value='other';review.hidden=false">
+        <option>Basic</option><option>Pro</option></select>
+      <button id=review hidden>Review</button>
+      <button onclick="o.textContent='Sent'">Order</button><output id=o>Draft</output>`))
+    const pause = await q.run(0, 'select Plan Pro;click Order')
+    assert.equal(pause.reason, 'new_ui')
+    assert.equal(pause.unconfirmedRef, field(opened, 'Plan').id)
+    assert.equal(pause.sentInputs, 1)
+    assert.equal(pause.remaining, 1)
+    assert.equal((await q.run(0, 'resume')).reason, 'cancel_required')
+    assert.match((await q.run(0, 'full')).text, /status:Draft/)
+    await q.done(0, 'cancel')
+  })
+})
+
+test('resume rechecks a selected item even if its visible label alone changed during review', async () => {
+  await withQue({ ...config, workers: 3 }, async (q) => {
+    await Promise.all([0, 1, 2].map(async (worker) => {
+      const update = [
+        "setTimeout(()=>this.options[1].label='Replacement',100)",
+        "setTimeout(()=>this.options[1].value='updated',100)",
+        '',
+      ][worker]
+      const opened = await q.open(worker, page(`<select aria-label=Plan onchange="review.hidden=false;${update}">
+          <option>Basic</option><option value=original>Pro</option></select>
+        <button id=review hidden>Review</button>
+        <button onclick="o.textContent='Sent'">Order</button><output id=o>Draft</output>`))
+      const pause = await q.run(worker, 'select Plan Pro;click Order')
+      assert.equal(pause.reason, 'new_ui', pause.text)
+      assert.equal(pause.unconfirmedRef, undefined)
+      assert.equal(pause.remaining, 1)
+      await new Promise(resolve => setTimeout(resolve, 200))
+      let result = await q.run(worker, 'resume')
+      if (result.reason === 'state_changed') {
+        assert.equal(result.sentInputs, 0)
+        assert.equal(result.remaining, 1)
+        result = await q.run(worker, 'resume')
+      }
+      if (worker === 2) {
+        assert.equal(result.status, 'DONE', result.text)
+        assert.equal(result.sentInputs, 1)
+        assert.match(result.text, /status:Sent/)
+      } else {
+        assert.equal(result.reason, 'value_unconfirmed', result.text)
+        assert.equal(result.unconfirmedRef, field(opened, 'Plan').id)
+        assert.equal(result.sentInputs, 0)
+        assert.equal(result.remaining, 1)
+        assert.match((await q.run(worker, 'full')).text, /status:Draft/)
+        await q.done(worker, 'cancel')
+      }
+    }))
+  })
+})
