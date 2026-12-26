@@ -42,6 +42,8 @@ All times are milliseconds for the group of workers to finish. Each cell uses 48
 
 The earlier [Que and Playwright Rust report](que-vs-playwright-rust.html) measured the baseline build. This page compares two Que builds. The binary SHA-256 digests below identify the builds used here.
 
+The [follow-up report](que-rust-followup.html) includes a fresh Playwright Rust run after the frame, reload, form and modal changes. Use the build picker to compare it with the earlier scores.
+
 | Build | SHA-256 |
 |---|---|
 | Before | `221270b08b552fbcd8134cf4c73b623f0834ab92d36e792787bcce7d1c974f1b` |

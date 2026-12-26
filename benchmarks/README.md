@@ -1,8 +1,14 @@
 # Que benchmarks
 
-[Interactive comparison](comparison.html) · [Agent decisions and measured usage](decisions/RESULTS.md) · [Que test guide](../TESTING.md) · [Async sessions](../PARALLEL.md)
+[Que and Playwright Rust](que-rust-followup.html) · [Agent decisions and measured usage](decisions/RESULTS.md) · [Que test guide](../TESTING.md) · [Async sessions](../PARALLEL.md)
 
 The scripted benchmarks run on a common Chromium headless shell. They measure driver behavior, task completion and observation volume. Model reasoning and generation time are outside those measurements. The separate [decision benchmark](decisions/README.md) gives an independent agent a fresh browser and an unfamiliar goal. It records the actual command and observation sequence for each driver.
+
+## Que and Playwright Rust
+
+Download the [December 26 follow-up](que-rust-followup.html) and open it locally. Switch between Que `09c10ba` and `0dc5b13`, change the Playwright read policy, filter 78 tests or export per-trial measurements. Each revision has its own paired run. The [original report](que-vs-playwright-rust.html) retains the additional audit and diagnostic results.
+
+In the updated run, Que passed 630/630 and Playwright Rust passed 603/630 with targeted reads. On those 603 shared passes Que took 49.21 seconds summed across trials and Rust took 96.31 seconds. Rust returned fewer tokens with targeted reads. When both had to return an updated view at each decision point, Que returned fewer tokens. See the [Rust comparison guide](rust/README.md) for the observation policies and the [interruption benchmark](ASYNC.md#modal-and-loading-dialog-follow-up) for the before-and-after Que comparison.
 
 ## Run locally
 
