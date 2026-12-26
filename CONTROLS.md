@@ -120,6 +120,7 @@ forget outbound
 ```
 
 - `remember KEY ID [ID ...]` reads one to eight distinct numeric references from the selected document in one browser turn. On success, `QUERY {"saved":"outbound","count":2}` acknowledges the save. Only a receipt confirms it. A stale reference, changed source, interruption, invalid source or size limit leaves the whole group unsaved. An unrelated text update elsewhere can pass. A structural change requires a fresh check. Inspect a pause, cancel the old plan and recheck the source before trying again.
+- `notes` lists the active worker’s keys in insertion order. The `bytes` field is the total UTF-8 size of the saved notes in JSON. The index omits quote text, source links and controls. Use short, descriptive keys without sensitive details. When you know a key already, go straight to `recall KEY`.
 - `recall [KEY ...]` returns `QUERY` with `notes` in the requested order, or all notes in insertion order if you omit the keys. Each note has `key`, `tab`, `context`, `document`, `revision` and `items`. A child frame adds `frame: true`. Each item contains `role`, indexed `name` and rendered `text` in the original reference order. No element IDs, URLs or screenshots are added. Check `missing` for any unavailable keys.
 - `forget KEY [KEY ...]` deletes the named notes together. A missing key returns `forgotten: 0` and `missing`, leaving the collection intact. Use `forget *` to clear it. Reading or clearing notes requires no page query and never releases a held action.
 

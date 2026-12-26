@@ -193,6 +193,8 @@ console.log(quote.name, quote.text, terms.text)
 await q.forget(0, 'outbound')
 ```
 
+If a key has dropped out of the conversation, `const index = await q.notes(0)` gives you `index.query.keys` in insertion order and `index.query.bytes` for the stored JSON. After checking the reply status, request just the notes you need. Skip the index call when you know the keys.
+
 Check the source and amount on the page. A note keeps text, without live control IDs. `q.recall(0)` reads every note and `q.forgetAll(0)` discards them. Use `reset` between independent jobs. The [limits and privacy rules](CONTROLS.md#compare-pages-with-notes) apply even when `changes` is off.
 
 ## Keep references when a panel closes

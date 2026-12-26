@@ -108,11 +108,14 @@ class Portable(unittest.TestCase):
             with self.subTest(engine=engine):
                 session = run_agent([
                     fixture("<h1>First city</h1>"), "remember city 1",
-                    fixture("<h1>Second city</h1>"), "recall city", "forget *",
+                    fixture("<h1>Second city</h1>"), "notes", "recall city", "forget *", "notes",
                 ], engine=engine)
                 self.assertEqual(session.returncode, 0, session.stderr)
-                saved, recalled, forgotten = packets("QUERY", session.stdout)
+                saved, index, recalled, forgotten, empty = packets("QUERY", session.stdout)
                 self.assertEqual(saved["saved"], "city")
+                self.assertEqual(index["keys"], ["city"])
+                self.assertGreater(index["bytes"], 0)
+                self.assertEqual(empty, {"bytes": 0, "keys": []})
                 self.assertEqual(recalled["notes"][0]["items"][0]["text"], "First city")
                 self.assertEqual(forgotten, {"forgotten": 1})
 

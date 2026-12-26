@@ -232,7 +232,7 @@ Suppose `click Refresh;click 45` updates a fare from $214 to $530 in the same ar
 
 ### How does the agent compare results across pages?
 
-Ask Que to keep the facts the task needs. For example, if row 42 contains a flight and 57 its change policy, send `remember outbound 42 57` before leaving the page. Que reads both in one browser turn and acknowledges the save. On a later page, `recall outbound` returns their labels and displayed text together. Each note identifies the original tab, view, document and revision. Old observations carry no clickable references.
+Ask Que to keep the facts the task needs. For example, if row 42 contains a flight and 57 its change policy, send `remember outbound 42 57` before leaving the page. Que reads both in one browser turn and acknowledges the save. If the agent forgets what it saved, `notes` lists the keys without the full quotes. On a later page, `recall outbound` returns their labels and displayed text together. Each note identifies the original tab, view, document and revision. Old observations carry no clickable references.
 
 Run `node examples/compare-trips.mjs` to compare [two quotes for two travelers](examples/compare-trips.mjs). The example keeps each unit price separate from the total. Read [how to save and clear evidence](CONTROLS.md#compare-pages-with-notes) before using notes with sensitive pages. Que keeps only the items you explicitly request, in memory for that worker.
 

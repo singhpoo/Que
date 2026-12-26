@@ -5,6 +5,12 @@ export async function compare(q: Que) {
   const saved = await q.remember(0, 'flight', 3, 7)
   const count: number | undefined = saved.query?.count
   const source: number | undefined = saved.view?.context
+  const index = await q.notes(0)
+  const names: string[] | undefined = index.query?.keys
+  const bytes: number | undefined = index.query?.bytes
+  void [names, bytes]
+  // @ts-expect-error The note index omits saved items.
+  void index.query?.notes
   const recalled = await q.recall(0, 'flight')
   const item = recalled.query?.notes[0].items[0]
   if (item) {

@@ -31,7 +31,11 @@ await withQue({ offline: true, changes: true }, async q => {
     assert.equal(saved.sentInputs, 0)
   }
   await q.done(0, 'back')
-  const answer = await q.recall(0, 'early', 'late')
+  // On a long trip the original keys may have left the agent's context.
+  const index = await q.notes(0)
+  assert.equal(index.status, 'DONE')
+  assert.deepEqual(index.query.keys, ['early', 'late'])
+  const answer = await q.recall(0, ...index.query.keys)
   assert.equal(answer.status, 'DONE')
   assert.equal(answer.query.missing, undefined)
   const comparison = answer.query.notes.map(({ key, items: [card, policy] }) => ({

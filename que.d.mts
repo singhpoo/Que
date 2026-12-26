@@ -224,10 +224,12 @@ export interface Note extends ViewSource {
   items: Array<{ role: string; name: string; text: string }>
 }
 export interface Saved { saved: string; count: number }
+/** Insertion order and total storage consumed by the serialized notes in UTF-8. */
+export interface NoteIndex { keys: string[]; bytes: number }
 export interface Recalled { notes: Note[]; missing?: string[] }
 export interface Forgotten { forgotten: number; missing?: string[] }
 export type Query = Matches | Control | SelectChoices | Viewport | { text: string } | TextDetails
-  | Saved | Recalled | Forgotten
+  | Saved | NoteIndex | Recalled | Forgotten
 
 interface Packet {
   worker: number
@@ -275,6 +277,7 @@ export class Que {
   replan(worker: number, batch: string): Promise<Reply>
   done(worker: number, batch: string): Promise<Reply & { status: 'DONE' }>
   remember(worker: number, key: string, ref: number, ...more: number[]): Promise<Reply<Saved>>
+  notes(worker: number): Promise<Reply<NoteIndex>>
   recall(worker: number, ...keys: string[]): Promise<Reply<Recalled>>
   forget(worker: number, key: string, ...keys: string[]): Promise<Reply<Forgotten>>
   forgetAll(worker: number): Promise<Reply<Forgotten>>

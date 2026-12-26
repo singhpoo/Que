@@ -341,6 +341,10 @@ export class Que {
     return this.run(worker, ['remember', ...noteKeys([key]), ...refs].join(' '))
   }
 
+  async notes(worker) {
+    return this.run(worker, 'notes')
+  }
+
   async recall(worker, ...keys) {
     return this.run(worker, ['recall', ...noteKeys(keys)].join(' '))
   }

@@ -267,7 +267,7 @@ fn parse(src: &str) -> Result<VecDeque<V>> {
             "resume" | "cancel" | "accept" | "dismiss" if steps.len() != 1 => {
                 return Err("send control separately".into());
             }
-            "remember" | "recall" | "forget" if steps.len() != 1 => {
+            "remember" | "notes" | "recall" | "forget" if steps.len() != 1 => {
                 return Err("send a note command separately".into());
             }
             _ => {}
@@ -294,7 +294,7 @@ fn command(w: &[V]) -> Result<V> {
         return Ok(s);
     }
     Ok(match (k, a) {
-        ("remember" | "recall" | "forget", _) => notes::command(k, a)?,
+        ("remember" | "notes" | "recall" | "forget", _) => notes::command(k, a)?,
         ("network" | "console" | "tabs" | "newtab" | "closetab" | "frames", []) => {
             json!({"kind":k})
         }
@@ -783,6 +783,7 @@ impl Agent {
                         | "viewport"
                         | "text"
                         | "remember"
+                        | "notes"
                         | "recall"
                         | "forget"
                         | "network"
@@ -896,7 +897,7 @@ impl Agent {
             // Keep only the requested reference, never typed values or URLs.
             location.2 = s["ref"].clone();
             let k = &location.1;
-            if matches!(k.as_str(), "recall" | "forget") {
+            if matches!(k.as_str(), "notes" | "recall" | "forget") {
                 // Local reads and deletion never advance a held batch, or
                 // depend on a fresh page after a navigation.
                 lines.record(&json!({"query":self.notes.local(&s)}));
@@ -1545,7 +1546,7 @@ pub(super) async fn cli() -> Result<()> {
             }
             "--help" => {
                 println!(
-                    "CHROMIUM_PATH=/path/to/chromium que --agent [--offline] [--strict] [--metrics | --tokens] [--no-choices | --choices | --choices-for NAME] [--no-feedback] [--compact-tables] [--compact-results] [--pause-window MS] [--script FILE | --workers N [--changes]]\nOne batch per line. Separate steps with ; or use a multiline script file.\n--workers N (1..16) uses JSON lines with worker, id, batch. Add --changes for ordered row patches. Use reset between independent jobs.\nNative dropdown labels are previewed by default. Use --no-choices to hide closed menus or --choices-for NAME for up to six exact names.\nWorkers include compact feedback when available. --no-feedback omits that extra field.\n--metrics counts bytes, rows and time. --tokens adds o200k_base counts (build with --features tokens).\nopen URL [dom] [viewport|outline|brief] | observe | full | text ref [details] | image [ref] | click ref [allow-remounts] | hover ref | fill ref text | type text | press key\nremember key ref [ref ...] | recall [key ...] | forget key [key ...] | forget * (send separately)\npoint x y | move x y | drag x y x2 y2 | wheel x y dx dy | expect [role] name | click ref;expect-ui role name [states] [wait ms]\nform ref text ... | date ref YYYY-MM-DD | choose ref query | set ref number | select ref label | row ref text\nresume | cancel | replan;replacement | accept [text] | dismiss | quit\ntabs | newtab | tab N | closetab | frames [ending suffix] | frame N|main | viewport | resize width height\nclick ref;find [within parent] role ROLE [name NAME] fresh ms\nfind filters [details] [wait ms | gone ms] | get ref | options ref [contains text] [from offset] | wait condition | down | up | dblclick | rightclick | focus | blur | check | uncheck | selecttext | keydown | keyup\nback | forward | reload | url | title | upload ref filename | downloads [filename] | image x y width height | network | console"
+                    "CHROMIUM_PATH=/path/to/chromium que --agent [--offline] [--strict] [--metrics | --tokens] [--no-choices | --choices | --choices-for NAME] [--no-feedback] [--compact-tables] [--compact-results] [--pause-window MS] [--script FILE | --workers N [--changes]]\nOne batch per line. Separate steps with ; or use a multiline script file.\n--workers N (1..16) uses JSON lines with worker, id, batch. Add --changes for ordered row patches. Use reset between independent jobs.\nNative dropdown labels are previewed by default. Use --no-choices to hide closed menus or --choices-for NAME for up to six exact names.\nWorkers include compact feedback when available. --no-feedback omits that extra field.\n--metrics counts bytes, rows and time. --tokens adds o200k_base counts (build with --features tokens).\nopen URL [dom] [viewport|outline|brief] | observe | full | text ref [details] | image [ref] | click ref [allow-remounts] | hover ref | fill ref text | type text | press key\nremember key ref [ref ...] | notes | recall [key ...] | forget key [key ...] | forget * (send separately)\npoint x y | move x y | drag x y x2 y2 | wheel x y dx dy | expect [role] name | click ref;expect-ui role name [states] [wait ms]\nform ref text ... | date ref YYYY-MM-DD | choose ref query | set ref number | select ref label | row ref text\nresume | cancel | replan;replacement | accept [text] | dismiss | quit\ntabs | newtab | tab N | closetab | frames [ending suffix] | frame N|main | viewport | resize width height\nclick ref;find [within parent] role ROLE [name NAME] fresh ms\nfind filters [details] [wait ms | gone ms] | get ref | options ref [contains text] [from offset] | wait condition | down | up | dblclick | rightclick | focus | blur | check | uncheck | selecttext | keydown | keyup\nback | forward | reload | url | title | upload ref filename | downloads [filename] | image x y width height | network | console"
                 );
                 return Ok(());
             }

@@ -25,6 +25,12 @@ fn valid(key: &V) -> bool {
 }
 
 pub(super) fn command(k: &str, args: &[V]) -> Result<V> {
+    if k == "notes" {
+        if !args.is_empty() {
+            return Err("use notes to list keys or recall KEY to read a note".into());
+        }
+        return Ok(json!({"kind":k}));
+    }
     if k == "remember" {
         let [key, refs @ ..] = args else {
             return Err("expected remember KEY REF ...".into());
@@ -92,6 +98,12 @@ impl Notes {
     }
 
     pub(super) fn local(&mut self, step: &V) -> V {
+        // This index carries no note contents or references. It can be read
+        // across navigation or during a pause without contacting a page.
+        if step["kind"] == "notes" {
+            let keys: Vec<_> = self.entries.iter().map(|(note, _)| &note["key"]).collect();
+            return json!({"keys":keys,"bytes":self.bytes});
+        }
         let keys = step["keys"].as_array().unwrap();
         let missing: Vec<_> = keys.iter().filter(|key| self.get(key).is_none()).collect();
         let mut answer = if step["kind"] == "recall" {
@@ -184,12 +196,40 @@ mod tests {
             "forget",
             "forget one *",
             "recall one one",
+            "notes *",
+            "notes one",
+            "notes;click Pay",
+            "replan;notes",
         ] {
             assert!(parse(src).is_err(), "{src}");
         }
         let quote = parse(r#"remember "Seattle; click Pay" 17 21"#).unwrap();
         assert_eq!(quote.len(), 1);
         assert_eq!(quote[0]["key"], "Seattle; click Pay");
+    }
+
+    #[test]
+    fn listing_returns_keys_in_order_and_counts_only_stored_bytes() {
+        let mut notes = Notes::default();
+        let index = parse("notes").unwrap().pop_front().unwrap();
+        let empty = json!({"keys":[],"bytes":0});
+        assert_eq!(notes.local(&index), empty);
+        let a = json!({"key":"二","items":[{"name":"€4"}]});
+        let b = json!({"key":"A;click Pay","items":[{"text":"secret"}]});
+        let sizes = [a.to_string().len(), b.to_string().len()];
+        notes.insert(a).unwrap();
+        notes.insert(b).unwrap();
+        assert_eq!(
+            notes.local(&index),
+            json!({"keys":["二","A;click Pay"],"bytes":sizes[0]+sizes[1]})
+        );
+        notes.local(&json!({"kind":"forget","keys":["二"]}));
+        assert_eq!(
+            notes.local(&index),
+            json!({"keys":["A;click Pay"],"bytes":sizes[1]})
+        );
+        notes.local(&json!({"kind":"forget","keys":[]}));
+        assert_eq!(notes.local(&index), empty);
     }
 
     #[test]
