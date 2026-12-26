@@ -98,6 +98,32 @@ Both scripts write results and binary hashes under `benchmarks/runs/<name>/repor
 
 The [matched appointment test](rust/README.md#dynamic-appointment-menus) runs the same decisions with Que and Playwright Rust. It includes a dropdown replaced after selection, a closed rescheduling panel, a confirmation dialog and two read-only tasks.
 
+### Opening a native picker before a queued click
+
+The [native menu check](native-menu.mjs) runs local, unsent forms on two binaries. Run from the repository root with the isolated Chromium shell configured as above. The browser needs support for `select:open` and `showPicker()`. Use a fresh output name each time.
+
+```sh
+base=$(mktemp -d)
+git archive 2cf22b5 | tar -x -C "$base"
+(cd "$base" && sh build.sh --locked)
+sh build.sh --locked
+node benchmarks/native-menu.mjs picker-8 "$base/bin/que" bin/que 6 8
+node benchmarks/native-menu.mjs picker-16 "$base/bin/que" bin/que 4 16
+```
+
+The final arguments set rounds and workers. Each worker tries eight forms with closed previews on and off. Five forms open a native picker. Que must hold Commit, expose the choices or a continuation offset and allow a fresh selection followed by exactly one save. The page records whether its picker opened and which value reached Commit. Three controls check direct selection, focus and a click the page prevents. They must continue without a menu pause.
+
+Each `benchmarks/runs/<name>/report.json` includes the initial row hash, transcript token counts, input counts and page receipts. The harness checks identical initial rows and observation token counts. Revision numbers can differ after replanning. The `ms` column measures the first batch, which ends at a pause or after Commit. Those endpoints differ, so use the receipts to compare correctness. No model takes part.
+
+The [recorded comparison](published/native-menu.csv) used the commands above on Apple Silicon with Chromium headless shell. Each open-menu case queued a synthetic Commit before selecting a service. A successful recovery requires an unsent Commit, a fresh selection and exactly one receipt for the intended value.
+
+| Workers | Open-menu cases | 2cf22b5 held Commit | Saved default on 2cf22b5 | New guard held Commit | Correct recovery | Controls passed on each build |
+|---:|---:|---:|---:|---:|---:|---:|
+| 8 | 480 | 0 | 473 | 480 | 480 | 288/288 |
+| 16 | 640 | 0 | 626 | 640 | 640 | 384/384 |
+
+On the older build 21 other cases sent two inputs but stayed in Draft. The new build waited for the picker's trailing pointer release, bounded to 32 ms, without retrying Commit. All 1,792 initial views had identical structured rows and token counts. With previews off, the plain form used 28 initial observation tokens on both builds. Direct selection and Commit used another 26 tokens on both. These are medians across 112 matching trials per case.
+
 ### First page and travel forms
 
 Compare the previous release with `2cf22b5` or a later local build. Set `FRAME_HEADLESS_SHELL` as above. Both checks use synthetic pages with no account or booking service. Supply a fresh run name, round count, worker count, baseline and candidate.

@@ -25,6 +25,31 @@ const optionLabel = (option) => option.label.replace(/\s+/g, ' ').trim()
 function nativeMenu(e) {
   return e?.localName === 'select' && !e.multiple && e.size <= 1
 }
+// The browser owns this popup. Neither focus nor a click proves it opened.
+const supportsOpen = CSS.supports('selector(select:open)')
+function menuOpen(e) {
+  return supportsOpen && nativeMenu(e) && e.matches(':open')
+}
+// Chromium can issue a second trusted pointerup after a native picker click.
+// If it lands between the next press and release it cancels that page click.
+// Wait only for this picker, with a bound for engines without the extra event.
+let pickerRelease
+function afterPickerClick(event) {
+  const e = event.target
+  if (!event.isTrusted || !menuOpen(e)) return
+  const ready = new Promise(resolve => {
+    const timer = setTimeout(finish, 32)
+    function finish(up) {
+      if (up && !up.isTrusted) return
+      clearTimeout(timer)
+      e.removeEventListener('pointerup', finish, true)
+      if (pickerRelease === ready) pickerRelease = null
+      resolve()
+    }
+    e.addEventListener('pointerup', finish, true)
+  })
+  pickerRelease = ready
+}
 function displaySelection(e, row) {
   const option = e.options[e.selectedIndex]
   const label = option && offered(option, e) ? optionLabel(option) : ''
@@ -74,6 +99,11 @@ function optionPage(e, s, preview) {
   }
   return result
 }
+function attachChoices(row, e) {
+  const page = optionPage(e, {ref:row.id, from:0, contains:''}, true)
+  row.choices = page.options
+  if (page.next !== null) row.nextChoice = page.next
+}
 // Decorate the flat index without mutating cached subtrees. An unchanged
 // row keeps its identity, even when other controls are re-read. If a menu
 // moves out of the first six, diffing the plain row removes its preview.
@@ -87,11 +117,11 @@ function previewChoices(rows) {
     const e = live.get(n.id)
     if (!nativeMenu(e) || !visible(e)) continue
     remaining--
+    if (n.menuOpen) continue
     let row = previews.get(n)
     if (!row) {
-      const page = optionPage(e, {ref:n.id, from:0, contains:''}, true)
-      row = { ...n, choices:page.options }
-      if (page.next !== null) row.nextChoice = page.next
+      row = { ...n }
+      attachChoices(row, e)
       previews.set(n, row)
     }
     rows[i] = row

@@ -29,7 +29,7 @@ printf 'resume\n' | bin/que --agent --offline --script examples/edit.agent
 
 ## How Que observes changes
 
-Use `--choices-for Service --choices-for Slot` to add [bounded native dropdown labels](CONTROLS.md#preview-dropdowns-in-the-first-view) to regular observations. `--choices` previews up to six eligible menus without a name filter. Previews are off by default.
+Use `--choices-for Service --choices-for Slot` to add [bounded native dropdown labels](CONTROLS.md#preview-dropdowns-in-the-first-view) to regular observations. `--choices` previews up to six eligible menus without a name filter. Closed previews are off by default. A [native picker opening](CONTROLS.md#when-a-native-menu-opens) can still cause `PAUSE new_ui` and return a `menuOpen` row with choices.
 
 A persistent index inside Chromium listens for DOM mutations and focus, input, scroll, resize and style transition events. It caches subtrees, checks live form properties, and returns changed rows and any necessary order changes to Rust. An explicit full request, a context replacement or the first read more than two seconds after a scan forces reconciliation. Large edits can still cause a full walk. New main documents get a fresh isolated world.
 
@@ -99,7 +99,7 @@ click Edit;expect-ui panel "Edit customer";expect-ui textbox Name enabled;expect
 
 - Declare each changed actionable row by its exact compact role and name. Include new panels, menus and list boxes. Each declaration must match exactly one row in the current index and that row must appear in the change. The original click receiving focus is allowed. Optional state pairs are `enabled` or `disabled`, `checked` or `unchecked`, `pressed` or `unpressed` and `selected` or `unselected`. An absent or mixed checked state cannot satisfy `unchecked`.
 - A click may have one `wait` between 0 and 10,000 ms. The default is an immediate check. The wait ends at the **first interactive change**. A partially loaded panel pauses if controls are missing. Intermediate text updates remain in the transcript.
-- The guard requires a complete main-document index. It declines partial or folded views, child frames, dialogs, alerts and new frame controls. Browser dialogs, navigation and popups retain their own interruption rules. A click on coordinates cannot carry these declarations.
+- The guard requires a complete main-document index. It declines partial or folded views, child frames, dialogs, alerts, new frame controls and open native pickers. A combobox name alone cannot confirm the choices in its picker. Browser dialogs, navigation and popups retain their own interruption rules. A click on coordinates cannot carry these declarations.
 - A match preserves the delta and runs the next step. A mismatch returns `UI_MISMATCH` and holds the tail. `new_ui` signals a different transition. `ui_mismatch` can also mean no interactive change arrived. A sent trigger has already executed. Inspect the new state before continuing. A mismatch fails `--strict` even after cleanup.
 - Declarations check changed interactive rows and any extra rows you explicitly name. They do not validate arbitrary page text, removals, layout, business rules or later events. Keep consequential choices behind a review and verify the application's receipt. Declarations count toward the 128-instruction parse limit, and do not add executable steps to `remaining`.
 

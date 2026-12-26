@@ -44,6 +44,8 @@ When a selection pauses on a missing or ambiguous option, check `reply.query?.op
 
 For a known booking workflow, pass `{ changes: true, choices: ['Service', 'Slot'] }` to `withQue`. This includes a preview in the normal row patches. `choices: true` includes up to six matching menus without filtering by name. Omit the option to keep the default view small.
 
+With `changes: true`, apply the reply to your `QueView` even if it paused. An [open native menu](CONTROLS.md#when-a-native-menu-opens) has `row.menuOpen === true` and a bounded `row.choices` list regardless of the preview setting. After checking the label and any additional pages, use `q.replan(0, 'select Service "Consultation"')` to discard a pending action and make that choice.
+
 In the [offline appointment example](examples/appointments.mjs), `view.rows` exposes `row.choices` as read-only option records. The next enabled label can appear in a `new_ui` change on an existing reference. If `row.nextChoice !== undefined`, use `q.options(worker, row.id, { from: row.nextChoice })` to continue. See [preview limits and text output](CONTROLS.md#preview-dropdowns-in-the-first-view).
 
 Run `node examples/flight-form.mjs` to see how an agent can recover when its first proposal fails. The [flight form](examples/flight-form.mjs) starts with previews off. When a selection pauses, forward `reply.query` along with the reason and the changed rows. The example checks the control ID, available labels, completeness and delivery status before dropping the old batch. It uses an exact requested label and an ISO date, then verifies both fields before previewing the result.

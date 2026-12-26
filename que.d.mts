@@ -5,6 +5,7 @@ export interface Options {
   offline?: boolean
   strict?: boolean
   changes?: boolean
+  /** Preview closed dropdowns. Opening a native menu can reveal its choices in any mode. */
   choices?: boolean | readonly string[]
   pauseWindowMs?: number
   metrics?: boolean | 'tokens'
@@ -33,6 +34,8 @@ export interface Row extends Hit {
   value?: string
   /** The displayed dropdown label exceeds the observation limit. */
   valueClipped?: true
+  /** Chromium reports the native single-select picker is currently open. */
+  menuOpen?: true
   choices?: readonly Readonly<SelectOption>[]
   nextChoice?: number
   checked?: boolean | 'mixed'

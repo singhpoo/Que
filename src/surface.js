@@ -140,6 +140,7 @@
   function watch(root) {
     if (roots.has(root)) return
     roots.add(root)
+    root.addEventListener('click', afterPickerClick, true)
     observer.observe(root, {
       subtree: true,
       attributes: true,
@@ -167,7 +168,10 @@
   watch(document)
   window.addEventListener('resize', () => mark(document.documentElement))
   function state(e) {
-    return [e.value, e.checked, e.indeterminate, e.selectedIndex, e.scrollTop].join('\x00')
+    const parts = [e.value, e.checked, e.indeterminate, e.selectedIndex, e.scrollTop]
+    // A native popup can open or close with no mutation, focus or value change.
+    if (e.localName === 'select') parts.push(menuOpen(e))
+    return parts.join('\x00')
   }
   function poll() {
     mutations(observer.takeRecords())
@@ -341,8 +345,13 @@
         if (e.type === 'password') n.masked = true
         // The select command accepts a label. The ordinary agent view must
         // show the same spelling, even when the DOM stores a machine code.
-        else if (nativeMenu(e)) displaySelection(e, n)
-        else if (
+        else if (nativeMenu(e)) {
+          displaySelection(e, n)
+          if (menuOpen(e)) {
+            n.menuOpen = true
+            attachChoices(n, e)
+          }
+        } else if (
           ['textbox', 'searchbox', 'combobox', 'slider', 'spinbutton', 'date'].includes(r)
         )
           n.value = tidy(
@@ -730,6 +739,7 @@
         document.addEventListener('scroll', stop, true)
       })
     else if (ms) await wait(ms)
+    if (pickerRelease) await pickerRelease
     poll()
     const force = full || refresh || performance.now() - lastScan > 2000
     if (!force && !dirty.size) return null

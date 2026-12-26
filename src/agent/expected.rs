@@ -148,10 +148,13 @@ pub(super) fn check(
         allowed.insert(id(row));
     }
     for row in changed.iter().filter(|row| actionable(row)) {
-        if matches!(
-            row["role"].as_str(),
-            Some("dialog" | "alertdialog" | "alert" | "frame")
-        ) {
+        // A role/name declaration cannot verify choices in a browser picker.
+        if row["menuOpen"] == true
+            || matches!(
+                row["role"].as_str(),
+                Some("dialog" | "alertdialog" | "alert" | "frame")
+            )
+        {
             return Err(json!({"reason":"review_required","id":id(row)}));
         }
         if allowed.contains(&id(row)) {

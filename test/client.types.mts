@@ -14,6 +14,7 @@ export async function recap(q: Que) {
       first.label = name
     }
     const offset: number | undefined = view.rows[0].nextChoice
+    const opened: true | undefined = view.rows[0].menuOpen
     return view.recap()
   }
 }

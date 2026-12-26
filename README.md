@@ -179,6 +179,8 @@ The [Node example](examples/orders.mjs) and [parallel Python example](examples/p
 
 For a native dropdown, the ordinary observation now shows the visible label, such as `Round trip`. Use `select 8 "One way"` with the label. A failed match can return the available choices with zero inputs sent. If a test needs the underlying site value, such as `one_way`, request `get 8` or `find role combobox details`. See [reading a dropdown](CONTROLS.md#inspect-a-native-dropdown).
 
+When Chromium reports a native dropdown has opened, Que pauses with `new_ui`. For example, `click Service;click Commit` returns the menu and holds Commit. The changed row includes `menuOpen` and a bounded list of labels, even with previews off. Read the choices, then [replace the held steps](CONTROLS.md#when-a-native-menu-opens) with the selection you intend. A focused dropdown alone does not trigger this pause.
+
 To preview other choices, use `choices: ['Service', 'Slot']` with the Node client, `choices=['Service', 'Slot']` in Python or `--choices-for Service --choices-for Slot` on the command line. Que includes a [bounded preview](CONTROLS.md#preview-dropdowns-in-the-first-view) in each matching row. If choosing a service changes the available slots, Que can pause before the next input even when the menu itself stays in place.
 
 Try `node examples/appointments.mjs`. The [offline example](examples/appointments.mjs) checks the new slots, discards a queued review click and verifies the final selection. Leave previews off for unrelated pages and request individual lists with `options`.

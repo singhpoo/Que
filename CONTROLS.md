@@ -118,6 +118,20 @@ The [offline flight form](examples/flight-form.mjs) shows a rejected `select` an
 - Each reply contains at most 20 choices. If `next` is a number, pass it back in `options 8 from 20` using the actual returned number. More results exist when `next` is non-null. Restart from the beginning if the list changes.
 - Use `options 8 contains "del"` for a case-insensitive substring in the label. Repeat that filter on subsequent pages. Labels longer than 240 UTF-16 code units have `clipped` set. Group names are limited to 120. Never select by a clipped prefix.
 
+### When a native menu opens
+
+On Chromium builds that expose `select:open`, Que watches the browser’s native single-select picker. Opening it can leave focus, the selected value and the DOM unchanged. Que checks the open state with each observation. When a picker opens, it reports `new_ui` even if an earlier preview already listed the same choices.
+
+For example, after `click Service;click Commit`, the driver can send
+
+```text
++8 combobox choices=["Choose","Consultation"] picked=0 focus menuOpen:Service
+```
+
+The click has already happened. Check `sentInputs` and `remaining`. Use `options 8 from OFFSET` if `nextChoice` is present. The option list uses the same bounds and visibility rules as closed previews. If the user requested Consultation, `replan;select 8 "Consultation"` drops the pending Commit and selects by visible label. Verify the new state before committing. `cancel` discards queued steps but does not close a browser picker.
+
+`menuOpen` means Chromium observed an open picker. A focus change, a page that prevents the click, or an ARIA declaration alone cannot set it. If the browser lacks this open-state signal, use `options` and `select` directly. Menus implemented as regular page elements still use their rendered roles and references.
+
 ### Preview dropdowns in the first view
 
 When a task depends on a few menus, include their choices in the initial view and subsequent changes. No separate query is needed for the preview.
@@ -126,7 +140,7 @@ When a task depends on a few menus, include their choices in the initial view an
 bin/que --agent --choices-for Service --choices-for Slot
 ```
 
-Pass one to six exact accessible names. Use `--choices` to include the first six eligible menus regardless of name. The default keeps previews off. Que considers the first six matching, visible, enabled, native single-select dropdowns in index order. Custom menus, multiple selection and expanded list controls still need separate inspection.
+Pass one to six exact accessible names. Use `--choices` to include the first six eligible menus regardless of name. Closed previews are off by default. Que considers the first six matching, visible, enabled, native single-select dropdowns in index order. Custom menus, multiple selection and expanded list controls still need separate inspection.
 
 For example, choosing a service can update a list in place. The original rows might be
 

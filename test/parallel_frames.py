@@ -132,6 +132,31 @@ class RemoteFrames(unittest.IsolatedAsyncioTestCase):
                 self.assertIn(f'status:Booking {w} 42 {date}', saved['text'])
             await asyncio.gather(work(0), work(1))
 
+    async def test_native_menu_stops_queued_fill_in_remote_shadow_roots(self):
+        async with AsyncBrowser(2, strict=True, changes=True) as b:
+            async def work(w):
+                await b.run(w, f'open {self.main}/schedule/{w}/shell')
+                await b.run(w, 'frames')
+                frame = await b.run(w, 'frame 1')
+                service = next(n for n in frame['changes'][0]['nodes'] if n['name'] == 'Service')
+                self.assertNotIn('choices', service)
+                held = await b.run(w, 'click Service;fill When 2027-01-01')
+                self.assertEqual((held['status'], held['reason']), ('PAUSE', 'new_ui'), held)
+                self.assertEqual((held['sentInputs'], held['remaining']), (1, 1))
+                menu = next(n for d in held['changes'] if d['scope'] == 'selected'
+                            for n in d.get('upsert', []) if n.get('menuOpen'))
+                self.assertEqual(menu['id'], service['id'])
+                self.assertEqual(menu['choices'], [
+                    {'label': 'Select', 'selected': True}, {'label': f'Visit {w}'}
+                ])
+                read = await b.run(w, 'full')
+                self.assertIn('status:Draft', read['text'])
+                self.assertNotIn('2027-01-01', read['text'])
+                saved = await b.run(w, f'replan;select Service "Visit {w}";fill When 2027-04-1{w}')
+                self.assertEqual((saved['status'], saved['sentInputs']), ('DONE', 2), saved)
+                self.assertIn(f'status:Booking {w} 42 2027-04-1{w}', saved['text'])
+            await asyncio.gather(work(0), work(1))
+
     async def test_four_workers_nested_and_scaled_cross_site_receipts(self):
         async with AsyncBrowser(4,strict=True) as b:
             async def work(w):

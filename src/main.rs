@@ -25,6 +25,8 @@ fn id(n: &V) -> u64 {
 }
 fn actionable(n: &V) -> bool {
     n["action"] == true
+        // A page can override the role on a real single-select picker.
+        || n["menuOpen"] == true
         || matches!(
             n["role"].as_str(),
             Some("dialog" | "alertdialog" | "menu" | "panel" | "alert" | "frame" | "listbox")
@@ -70,6 +72,7 @@ fn reveals_ui(n: &V, old: Option<&V>) -> bool {
                 || prev["text"] != n["text"]
                 || prev["parent"] != n["parent"]
                 || (prev["disabled"] == true && n["disabled"] != true)
+                || (n["menuOpen"] == true && prev["menuOpen"] != true)
                 || reveals_choices(n, prev)
         })
 }
