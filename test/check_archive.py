@@ -34,7 +34,7 @@ def check(filename):
                 local = PurePosixPath(name).parent / target
                 if str(local) not in names:
                     raise ValueError(f"Missing target in {name}: {local}")
-        for name in ("examples/appointments.mjs", "examples/flight-form.mjs"):
+        for name in ("examples/appointments.mjs", "examples/flight-form.mjs", "examples/open-menu.mjs"):
             if archive.extractfile(name).read() != (root / name).read_bytes():
                 raise ValueError(f"Outdated example: {name}")
     print(f"Checked {len(names)} files, native client examples and local guide links")

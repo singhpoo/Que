@@ -6,17 +6,17 @@ The scripted benchmarks run on a common Chromium headless shell. They measure dr
 
 ## Que and Playwright Rust
 
-Download the [December 26 follow-up](que-rust-followup.html) and open it locally. Switch among five Que builds, change the Playwright read policy, filter 78 tests or export individual trials. Each revision has its own paired run. The [original report](que-vs-playwright-rust.html) retains the additional audit and diagnostic results.
+Download the [December 26 follow-up](que-rust-followup.html) and open it locally. Switch among six Que builds, change the Playwright read policy, filter 78 tests or export individual trials. Each revision has its own paired run. The [original report](que-vs-playwright-rust.html) retains the additional audit and diagnostic results.
 
-With Que `2cf22b5`, the default behavior passed all 630 trials. The token comparison depends on how much the script asks Playwright to return. Time and token totals below use only trials both drivers passed, within each policy.
+With Que `abf05f3`, the default behavior passed all 630 trials. The token comparison depends on how much the script asks Playwright to return. Time and token totals below use only trials both drivers passed, within each policy.
 
 | Playwright read policy | Que passed | Rust passed | Que time | Rust time | Que observation tokens | Rust observation tokens |
 |---|---:|---:|---:|---:|---:|---:|
-| Targeted | 630/630 | 603/630 | 49.18 s | 92.86 s | 104,394 | 80,414 |
-| Scoped snapshot | 372/372 | 369/372 | 35.66 s | 66.10 s | 59,071 | 128,358 |
-| Full snapshot | 450/450 | 447/450 | 42.24 s | 75.51 s | 75,816 | 402,235 |
+| Targeted | 630/630 | 603/630 | 49.14 s | 93.62 s | 104,436 | 80,414 |
+| Scoped snapshot | 372/372 | 369/372 | 35.53 s | 65.11 s | 59,071 | 128,358 |
+| Full snapshot | 450/450 | 447/450 | 42.17 s | 75.12 s | 75,816 | 402,235 |
 
-The scoped and full runs cover fewer tasks. Que used its usual initial view and changes with dropdown previews off. The same Rust binding scored 602 to 605 of 630 across the five targeted runs. The largest source of misses was a scaled cross-site frame. See the [Rust comparison guide](rust/README.md) for the policies and the [interruption benchmark](ASYNC.md#modal-and-loading-dialog-follow-up) for the earlier dialog results.
+The scoped and full runs cover fewer tasks. Que used its usual initial view and changes with dropdown previews off. The same Rust binding scored 602 to 605 of 630 across the six targeted runs. The largest source of misses was a scaled cross-site frame. See the [Rust comparison guide](rust/README.md) for the policies and the [interruption benchmark](ASYNC.md#modal-and-loading-dialog-follow-up) for the earlier dialog results.
 
 ## Run locally
 
@@ -115,7 +115,7 @@ The final arguments set rounds and workers. Each worker tries eight forms with c
 
 Each `benchmarks/runs/<name>/report.json` includes the initial row hash, transcript token counts, input counts and page receipts. The harness checks identical initial rows and observation token counts. Revision numbers can differ after replanning. The `ms` column measures the first batch, which ends at a pause or after Commit. Those endpoints differ, so use the receipts to compare correctness. No model takes part.
 
-The [recorded comparison](published/native-menu.csv) used the commands above on Apple Silicon with Chromium headless shell. Each open-menu case queued a synthetic Commit before selecting a service. A successful recovery requires an unsent Commit, a fresh selection and exactly one receipt for the intended value.
+The [recorded comparison](published/native-menu.csv) of `2cf22b5` and `abf05f3` used the commands above on Apple Silicon with Chromium headless shell. Each open-menu case queued a synthetic Commit before selecting a service. A successful recovery requires an unsent Commit, a fresh selection and exactly one receipt for the intended value.
 
 | Workers | Open-menu cases | 2cf22b5 held Commit | Saved default on 2cf22b5 | New guard held Commit | Correct recovery | Controls passed on each build |
 |---:|---:|---:|---:|---:|---:|---:|

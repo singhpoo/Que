@@ -181,6 +181,8 @@ For a native dropdown, the ordinary observation now shows the visible label, suc
 
 When Chromium reports a native dropdown has opened, Que pauses with `new_ui`. For example, `click Service;click Commit` returns the menu and holds Commit. The changed row includes `menuOpen` and a bounded list of labels, even with previews off. Read the choices, then [replace the held steps](CONTROLS.md#when-a-native-menu-opens) with the selection you intend. A focused dropdown alone does not trigger this pause.
 
+The [open-menu example](examples/open-menu.mjs) builds the next model observation from that pause. It forwards the available labels without a second browser request, makes a verified selection and leaves Commit unsent.
+
 To preview other choices, use `choices: ['Service', 'Slot']` with the Node client, `choices=['Service', 'Slot']` in Python or `--choices-for Service --choices-for Slot` on the command line. Que includes a [bounded preview](CONTROLS.md#preview-dropdowns-in-the-first-view) in each matching row. If choosing a service changes the available slots, Que can pause before the next input even when the menu itself stays in place.
 
 Try `node examples/appointments.mjs`. The [offline example](examples/appointments.mjs) checks the new slots, discards a queued review click and verifies the final selection. Leave previews off for unrelated pages and request individual lists with `options`.
@@ -195,7 +197,7 @@ Que drives Chromium natively. An [optional adapter](ENGINES.md) uses Playwright 
 
 ## Is Que faster than Playwright?
 
-In the [Que and Playwright Rust comparison](benchmarks/README.md#que-and-playwright-rust), Que `2cf22b5` passed 630 of 630 scripted trials and Playwright Rust passed 603 with targeted reads. Que finished first on 579 of the 603 shared passes and used **47.0% less total browser time**. Playwright returned **23.0% fewer observation tokens** with targeted reads. On the subset that used full snapshots, Que returned **81.2% fewer observation tokens**. The [downloadable report](benchmarks/que-rust-followup.html) includes per-test times, tokens and failures.
+In the [Que and Playwright Rust comparison](benchmarks/README.md#que-and-playwright-rust), Que `abf05f3` passed 630 of 630 scripted trials and Playwright Rust passed 603 with targeted reads. Que finished first on 582 of the 603 shared passes and used **47.5% less total browser time**. Playwright returned **23.0% fewer observation tokens** with targeted reads. On the subset that used full snapshots, Que returned **81.2% fewer observation tokens**. The [downloadable report](benchmarks/que-rust-followup.html) includes per-test times, tokens and failures.
 
 In a [scripted benchmark](benchmarks/decisions/RESULTS.md#scripted-checks-on-the-same-final-binary), Que finished first in **40 of 40 paired trials**, using **45.7% less time** overall (127.277 s vs 234.192 s). Both drivers passed all 40. The workload repeated ten game scenarios four times, without model calls. [Other workloads](benchmarks/README.md#recorded-checks) varied. Playwright finished the public-page batch sooner.
 
