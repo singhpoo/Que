@@ -562,6 +562,27 @@
     if (value === 'mixed') return value
     if (value === 'true' || value === 'false') return value === 'true'
   }
+  // Some forms place a visible label beside a field but omit both the
+  // wrapping label and the for/id association. Preserve that observation
+  // separately. It must never make a label locator or input name resolve.
+  function nearbyLabel(n, e) {
+    const label = e.previousElementSibling
+    if (label?.localName !== 'label' || e.parentElement?.childElementCount !== 2 ||
+        n.masked || !e.matches('input,textarea,select') ||
+        !['textbox','searchbox','combobox','spinbutton','date'].includes(n.role)) return
+    if (label.hasAttribute('for') || label.control || label.childElementCount ||
+        e.labels?.length || e.hasAttribute('aria-label') ||
+        e.hasAttribute('aria-labelledby') || e.type === 'password') return
+    // Only reuse plain text which the reader can already see. A hidden
+    // label, an intervening caption or a group of inputs is ambiguous.
+    const row = previous.get(refs.get(label))
+    if (!row || row.role !== 'text' || !row.name || row.name === n.name ||
+        row.name.length > 160 || row.parent !== n.parent ||
+        !visible(label) || tidy(label.innerText) !== row.name) return
+    for (let node = label.nextSibling; node && node !== e; node = node.nextSibling)
+      if (node.nodeType === 3 && node.textContent.trim()) return
+    return row.name
+  }
   // Only query elements present in the current rendered index. Arbitrary
   // selectors and scripts are intentionally not passed through to the page.
   function inspect(n, e) {
@@ -573,6 +594,7 @@
           /^(text|search|password|email|number|tel|url|date|datetime-local|month|time|week)$/.test(e.type)))
     return {
       ...n,
+      nearbyLabel: nearbyLabel(n, e),
       // Preserve the DOM value on explicit get and find-details reads.
       ...(nativeMenu(e) ? { value: tidy(e.value), selectedLabel: n.value } : {}),
       visible: visible(e),

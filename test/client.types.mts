@@ -57,6 +57,8 @@ export async function review(q: Que) {
   // @ts-expect-error enabled is a boolean
   await q.find(0, { enabled: 'true' })
   const match: Control | undefined = controls.query?.hits[0]
+  const nearby: string | undefined = match?.nearbyLabel
+  void nearby
   const expected: ExpectedUI[] = [
     { role: 'panel', name: 'Review' },
     { role: 'button', name: 'Accept', enabled: true },

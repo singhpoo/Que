@@ -41,6 +41,10 @@ DONE
 
 Append `details` after the filter pairs to include the same state as `get` for each hit. Matching and inspection happen in the same renderer read. This is useful for a short countdown or a menu that replaces its controls. A switch can take its name from nested visible text. A decorative child marked `aria-hidden="true"` is excluded. Explicit labels take priority.
 
+Some forms render `<div><label>Departure</label><input></div>` without associating the label with the field. `get ID` and `find role textbox details` can return `nearbyLabel: "Departure"` alongside the existing `name`. This hint requires a visible plain label directly before the field in a two-element group. Que skips password fields, ambiguous groups, hidden labels and fields that already have an associated or ARIA label.
+
+Use the hint to inspect the field in context. It does not change `find label`, name matching or which inputs the driver can send. Confirm the target and use its numeric ID. A hint can change between reads. Ordinary snapshots and searches without `details` do not include this extra field.
+
 Append `wait ms` after any `details` to wait for a hit, including the requested `nth` if present. Append `gone ms` to wait for zero matches. Omit `nth` for `gone`. A viewport-only index cannot prove absence. Timed finds accept 0 through 10,000 ms. They wake on mutations and periodically check properties that can change without an event.
 
 Read any `QUERY` line even on `PAUSE new_ui`. A satisfied read is consumed. If a different control interrupted the wait before a match, the pending steps still include the wait. Inspect the changes before resuming. A timeout yields `effect_timeout`.

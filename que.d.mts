@@ -63,6 +63,8 @@ export interface Change {
 }
 
 export interface Control extends Row {
+  /** Visible preceding label in a single-field group. This is not an associated label. */
+  nearbyLabel?: string
   /** Displayed dropdown label on an explicit get or find-details read. */
   selectedLabel?: string
   visible: boolean
