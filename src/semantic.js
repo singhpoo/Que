@@ -159,7 +159,9 @@ function prepare(s) {
 // host's observation and the first validation. No input has been sent.
 async function recheckEdit(s, floor) {
   const e = live.get(s.ref)
-  if (refresh || windowed || pickerRelease || !e || dirty.has(e) ||
+  // Only a scroll by itself may take this path. A simultaneous mutation
+  // must be reviewed even if rescanning would produce the same labels.
+  if (refresh || (documentScroll && dirty.size) || windowed || pickerRelease || !e || dirty.has(e) ||
       e.matches('.hasDatepicker') ||
       !(temporal(e) || e.matches('select:not([multiple]),input[type=range]'))) {
     return {mode:'state_changed'}

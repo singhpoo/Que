@@ -82,6 +82,8 @@ test('a native edit can pass a background mutation only when the indexed view an
       'spinner', 'day', 'slider', 'hidden-option', 'target', 'new-panel', 'text', 'replace',
       'disable', 'overlay', 'modal', 'locked', 'partial', 'changed-date', 'unseen-choice',
       'other-field', 'next-mutation',
+      'scroll', 'scroll-target', 'scroll-resize', 'scroll-dirty', 'scroll-replace',
+      'scroll-other-field', 'scroll-microtask', 'scroll-masked', 'scroll-locked',
     ]) {
       await page.goto('data:text/html,' + encodeURIComponent(`
         <select id=trip aria-label=Trip><option>Day</option><option>Night</option></select>
@@ -103,7 +105,18 @@ test('a native edit can pass a background mutation only when the indexed view an
           ? { kind: 'fill', ref: id('Date'), text: '2027-04-08' }
           : event === 'slider' ? { kind: 'set', ref: id('Score'), text: '8' }
           : { kind: 'select', ref: id('Trip'), text: 'Night' }
-        document.querySelector('#spinner').dataset.tick = '1'
+        if (event.startsWith('scroll')) {
+          document.dispatchEvent(new Event('scroll'))
+          if (event === 'scroll-target') trip.options[1].value = 'different'
+          if (event === 'scroll-resize') window.dispatchEvent(new Event('resize'))
+          if (event === 'scroll-dirty') document.querySelector('#spinner').dataset.tick = '1'
+          if (event === 'scroll-replace') trip.replaceWith(trip.cloneNode(true))
+          if (event === 'scroll-other-field') date.value = '2027-04-09'
+          if (event === 'scroll-masked') document.querySelector('#cover').hidden = false
+          if (event === 'scroll-microtask') queueMicrotask(() => {
+            document.querySelector('#notice').hidden = false
+          })
+        } else document.querySelector('#spinner').dataset.tick = '1'
         if (event === 'target') trip.dataset.tick = '2'
         if (event === 'other-field') date.value = '2027-04-09'
         if (event === 'next-mutation') queueMicrotask(() => {
@@ -123,11 +136,11 @@ test('a native edit can pass a background mutation only when the indexed view an
           document.body.append(modal)
           modal.showModal()
         }
-        const check = await surface.edit(step, event === 'locked' ? null : initial.high)
+        const check = await surface.edit(step, event.endsWith('locked') ? null : initial.high)
         const patch = check.patch ?? await surface.take(false, 0, null, initial.high)
         return { check, calls, changed: patch?.put?.map((r) => r.name) }
       }, event)
-      const edited = { spinner: 'trip', day: 'day', slider: 'slider' }[event]
+      const edited = { spinner: 'trip', scroll: 'trip', day: 'day', slider: 'slider' }[event]
       if (edited) {
         assert.equal(result.check.mode, 'ready', event)
         assert.deepEqual(result.calls, [[edited, 'input'], [edited, 'change']], event)
@@ -141,7 +154,56 @@ test('a native edit can pass a background mutation only when the indexed view an
         assert(result.changed.includes(event === 'text' ? 'Revised' : 'Confirm'), event)
       }
       if (event === 'other-field') assert(result.changed.includes('Date'))
+      if (event === 'scroll-other-field') assert(result.changed.includes('Date'))
+      if (event === 'scroll-microtask') assert(result.changed.includes('Confirm'))
       if (event === 'next-mutation') assert(result.changed.includes('Revised'))
+    }
+  } finally {
+    await browser.close()
+  }
+})
+
+test('a real delayed page scroll requires a fresh read and a single unchanged dropdown', async () => {
+  const source = await surfaceSource()
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
+  try {
+    const page = await browser.newPage({ offline: true })
+    for (const change of ['none', 'price', 'replace', 'hide']) {
+      await page.goto('data:text/html,' + encodeURIComponent(`
+        <select id=sort aria-label=Sort><option>Recent</option><option>Price</option></select>
+        <div id=price>Original fare</div><div style="height:3000px"></div>
+      `))
+      await page.addScriptTag({ content: source })
+      const r = await page.evaluate(async (change) => {
+        const events = []
+        for (const kind of ['input', 'change']) document.addEventListener(kind, () => events.push(kind))
+        const initial = await surface.take(true)
+        const ref = initial.rows.find((n) => n.name === 'Sort').id
+        const target = document.querySelector('#sort')
+        const scrolled = new Promise((resolve) => {
+          document.addEventListener('scroll', () => {
+            if (change === 'price') document.querySelector('#price').textContent = 'Revised fare'
+            if (change === 'replace') target.replaceWith(target.cloneNode(true))
+            if (change === 'hide') target.hidden = true
+            resolve()
+          }, { once: true })
+        })
+        window.scrollTo(0, 800)
+        await scrolled
+        const scroll = window.scrollY
+        const step = { kind: 'select', ref, text: 'Price' }
+        const result = await surface.edit(step, initial.high)
+        const delta = result.patch ?? await surface.take(false, 0, null, initial.high)
+        return { mode:result.mode, events, scroll, value:document.querySelector('#sort').value,
+          revised:delta?.put?.some((n) => n.name === 'Revised fare') }
+      }, change)
+      // Hiding the control can shift the browser's scroll anchor by its height.
+      assert(r.scroll > 700, change)
+      if (change === 'none') assert.equal(r.scroll, 800)
+      assert.equal(r.mode === 'ready', change === 'none', change)
+      assert.deepEqual(r.events, change === 'none' ? ['input', 'change'] : [], change)
+      assert.equal(r.value, change === 'none' ? 'Price' : 'Recent')
+      if (change === 'price') assert(r.revised)
     }
   } finally {
     await browser.close()

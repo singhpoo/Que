@@ -185,6 +185,8 @@ A `target_moved` pause means the point changed before dispatch. Check the delive
 
 For a native dropdown, use the label displayed on the page. For example, `8 combobox choices=["Round trip","One way"] picked=0:Trip type` shows the current choice. Send `select 8 "One way"` to change it. A site may store that selection as `one_way`. Que never treats a machine value as permission to select a differently named option.
 
+A delayed document scroll can arrive between observing a dropdown and selecting its value. With a complete main-page view and no other pending change, Que reads the page again and checks the same control before sending the edit. A new price, a replacement field or a cover can still interrupt it. Check `sentInputs` and `dispatched` before deciding how to continue.
+
 **Compatibility note.** Earlier builds showed the DOM value on dropdown rows. Rows in observations and change sets now use the visible label in `value`. It is empty for a hidden or absent selection. A label over 240 UTF-16 code units sets `valueClipped`. Never select by a clipped prefix. To read the DOM value explicitly, use `get 8` or `find role combobox details`. The returned control includes the original `value` and the displayed `selectedLabel`.
 
 To inspect a Service dropdown without a click or keyboard focus, send

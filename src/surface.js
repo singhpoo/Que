@@ -107,6 +107,7 @@
   let windowed = false
   const tooLarge = Symbol('oversized index')
   let refresh = true,
+    documentScroll = false,
     wake,
     lastScan = 0
   const roots = new WeakSet()
@@ -168,7 +169,14 @@
     ])
       root.addEventListener(
         event,
-        (e) => mark(e.target, /toggle|end|pointer/.test(event)),
+        (e) => {
+          // A document scroll can arrive after scrollIntoView has completed.
+          // It still needs a full read, but it did not mutate a control.
+          if (event === 'scroll' && e.target === document) {
+            documentScroll = true
+            wake?.()
+          } else mark(e.target, /toggle|end|pointer/.test(event))
+        },
         true,
       )
   }
@@ -460,7 +468,7 @@
     // Let the host consume those changes before resolving an input target.
     if (guard && kind !== 'rect' && kind !== 'verify' && kind !== 'drag') {
       mutations(observer.takeRecords())
-      if (refresh || dirty.size) return { error: 'state_changed' }
+      if (refresh || documentScroll || dirty.size) return { error: 'state_changed' }
     }
     const e = live.get(ref)
     if (!e?.isConnected) return { error: 'stale_ref' }
@@ -796,7 +804,7 @@
   }
   async function wait(ms) {
     poll()
-    if (refresh || dirty.size || ms <= 0) return
+    if (refresh || documentScroll || dirty.size || ms <= 0) return
     await new Promise((resolve) => {
       const t = setTimeout(done, ms)
       function done() {
@@ -836,7 +844,7 @@
     else if (ms) await wait(ms)
     if (pickerRelease) await pickerRelease
     poll()
-    const force = full || refresh || performance.now() - lastScan > 2000
+    const force = full || refresh || documentScroll || performance.now() - lastScan > 2000
     if (!force && !dirty.size) return null
     if (force) lastScan = performance.now()
     const wasWindowed = windowed
@@ -856,6 +864,7 @@
     }
     if (choiceNames) previewChoices(rows)
     dirty.clear()
+    documentScroll = false
     deep.clear()
     refresh = false
     // Most edits replace only a few rows. Cached subtrees preserve object
