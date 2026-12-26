@@ -17,7 +17,7 @@ fn hierarchy(tree: &V) -> Vec<(&V, usize)> {
 
 // A target may have its own local subtree. Route DOM commands to the
 // same renderer as pointer input. Screenshots use full page coordinates.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub(super) struct Route {
     pub session: String,
     // From the immediate owner to the top page, (frame ID, parent session).
@@ -119,6 +119,50 @@ async fn translate_owner(
     Ok(())
 }
 
+// Read-only discovery for one verified remote frame. Each new session must
+// finish its own setup, including offline emulation, before reading the tree.
+async fn remote_tree(
+    c: &Pipe,
+    id: &str,
+    cached: Option<&String>,
+    offline: bool,
+) -> Result<(String, V)> {
+    let sid = if let Some(s) = cached {
+        s.clone()
+    } else {
+        let a = c
+            .send(
+                "",
+                "Target.attachToTarget",
+                json!({"targetId":id,"flatten":true}),
+            )
+            .await?;
+        strfield(&a, "sessionId")?.to_owned()
+    };
+    let outcome: Result<V> = async {
+        if cached.is_none() {
+            c.send(&sid, "Runtime.enable", json!({})).await?;
+            if offline {
+                c.send(&sid, "Network.enable", json!({})).await?;
+                c.send(&sid,"Network.emulateNetworkConditions",
+                    json!({"offline":true,"latency":0,"downloadThroughput":-1,"uploadThroughput":-1})).await?;
+            }
+        }
+        let mut tree = c.send(&sid, "Page.getFrameTree", json!({})).await?;
+        let node = tree["frameTree"].take();
+        if node["frame"]["id"] != id || !c.owns_live_session(&sid) {
+            return Err("frame changed, list frames again".into());
+        }
+        Ok(node)
+    }.await;
+    if outcome.is_err() && cached.is_none() {
+        let _ = c
+            .send("", "Target.detachFromTarget", json!({"sessionId":sid}))
+            .await;
+    }
+    Ok((sid, outcome?))
+}
+
 #[derive(Default)]
 pub(super) struct Manager {
     pub active: Option<u64>,
@@ -190,8 +234,9 @@ impl Manager {
             .filter(|v| v["type"] == "iframe")
             .collect();
         // Only follow target edges from this page's verified frame tree.
-        self.sessions.retain(|(tab_id, id), _| {
-            *tab_id != key || remote.iter().any(|t| t["targetId"] == *id)
+        self.sessions.retain(|(tab_id, id), sid| {
+            *tab_id != key
+                || (c.owns_live_session(sid) && remote.iter().any(|t| t["targetId"] == *id))
         });
         let mut result = Vec::new();
         let mut seen = HashSet::new();
@@ -213,30 +258,10 @@ impl Manager {
                 route.owners.insert(0, (id.clone(), route.session.clone()));
                 if node["remote"] == true {
                     let cache_key = (key, id.clone());
-                    let sid = if let Some(s) = self.sessions.get(&cache_key) {
-                        s.clone()
-                    } else {
-                        let a = c
-                            .send(
-                                "",
-                                "Target.attachToTarget",
-                                json!({"targetId":id,"flatten":true}),
-                            )
-                            .await?;
-                        let s = strfield(&a, "sessionId")?.to_owned();
-                        c.send(&s, "Runtime.enable", json!({})).await?;
-                        if self.offline {
-                            c.send(&s, "Network.enable", json!({})).await?;
-                            c.send(&s,"Network.emulateNetworkConditions",json!({"offline":true,"latency":0,"downloadThroughput":-1,"uploadThroughput":-1})).await?;
-                        }
-                        self.sessions.insert(cache_key, s.clone());
-                        s
-                    };
-                    let mut tree = c.send(&sid, "Page.getFrameTree", json!({})).await?;
-                    node = tree["frameTree"].take();
-                    if node["frame"]["id"] != id {
-                        return Err("frame changed, list frames again".into());
-                    }
+                    let (sid, tree) =
+                        remote_tree(c, &id, self.sessions.get(&cache_key), self.offline).await?;
+                    self.sessions.insert(cache_key, sid.clone());
+                    node = tree;
                     route.session = sid;
                 }
             }
@@ -260,6 +285,14 @@ impl Manager {
                 parent,
                 frame: node["frame"].take(),
             });
+        }
+        // A previously visited sibling may have detached during another
+        // read. Never publish a mixed list with a known-invalid route.
+        if result
+            .iter()
+            .any(|e| !c.owns_live_session(&e.route.session))
+        {
+            return Err("frame changed, list frames again".into());
         }
         Ok(result.into_iter().skip(1).collect())
     }
@@ -304,6 +337,8 @@ impl Manager {
         if matches!(k, "frames" | "frame") {
             let tab = tabs.get_mut(&key).ok_or("unknown tab")?;
             if k == "frames" {
+                // Failed rediscovery invalidates the previous numeric list.
+                self.frames.clear();
                 self.frames = self.discover(c, tab, key).await?;
                 let mut rows = vec![];
                 for (index, entry) in self.frames.iter().enumerate() {
@@ -338,7 +373,7 @@ impl Manager {
             };
             // Construct the replacement view separately so a detached or remote
             // frame cannot leave the caller stranded in a broken world.
-            if selected == tab.frame && route.session == tab.route.session {
+            if selected == tab.frame && route == tab.route {
                 return Ok((format!("FRAME {}", s["index"]), activate(tab, c).await?));
             }
             let mut next = self
@@ -349,7 +384,7 @@ impl Manager {
                     frame: selected,
                     ..Default::default()
                 });
-            if next.route.session != route.session {
+            if next.route != route {
                 next.world = None;
                 next.loader.clear();
             }
@@ -360,7 +395,9 @@ impl Manager {
             std::mem::swap(&mut tab.view, &mut next.view);
             std::mem::swap(&mut tab.world, &mut next.world);
             std::mem::swap(&mut tab.loader, &mut next.loader);
-            self.saved.insert((key, next.frame.clone()), next);
+            if next.frame != tab.frame {
+                self.saved.insert((key, next.frame.clone()), next);
+            }
             return Ok((format!("FRAME {}", s["index"]), view));
         }
         let rows = self.list(c).await?;

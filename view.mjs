@@ -11,6 +11,8 @@ export class QueView {
   #order = []
   #index = new Map()
   #closed = false
+  #changedCells = new Set()
+  #dialog = false
 
   get ready() {
     return this.#revision !== undefined
@@ -27,6 +29,8 @@ export class QueView {
     this.#index.clear()
     this.#order = []
     this.#closed = false
+    this.#changedCells.clear()
+    this.#dialog = false
     return false
   }
 
@@ -39,11 +43,14 @@ export class QueView {
     if (reply.id <= this.#last) throw new RangeError('Supply Que replies in order')
     this.#last = reply.id
     this.#closed = false
+    this.#dialog = false
+    this.#changedCells.clear()
     if (
       !reply.changes ||
       reply.status === 'ERROR' ||
       reply.dispatched === null ||
-      ['navigation', 'popup', 'observation_unavailable', 'post_click_unavailable'].includes(
+      (reply.reason === 'navigation' && !reply.changes.some((c) => c.scope === 'selected' && c.nodes)) ||
+      ['popup', 'observation_unavailable', 'post_click_unavailable'].includes(
         reply.reason,
       )
     )
@@ -85,6 +92,8 @@ export class QueView {
         this.#order = this.#order.filter((id) => this.#index.has(id))
       }
       for (const n of c.upsert ?? []) {
+        if (n.role === 'dialog' || n.role === 'alertdialog') this.#dialog = true
+        if (n.role === 'cell' && this.#index.has(n.id)) this.#changedCells.add(n.id)
         if (!c.splice && !this.#index.has(n.id)) this.#order.push(n.id)
         this.#index.set(n.id, Object.freeze({ ...n }))
       }
@@ -106,6 +115,31 @@ export class QueView {
   // Use only observed labels. Table cells disambiguate repeated controls.
   // Preserve the actual observation separately, including any delivery flags.
   recap(limit = 12) {
+    return this.#describe(limit)
+  }
+
+  // Show only the affected table when a dialog accompanies a revision.
+  // This is context for review, never permission to click through a dialog.
+  alternatives(limit = 12) {
+    if (!this.ready || !this.#dialog || !this.#changedCells.size) return ''
+    const tables = new Set()
+    for (const cell of this.#changedCells) {
+      const table = this.#table(this.#index.get(cell))
+      if (table === undefined) return ''
+      tables.add(table)
+    }
+    if (tables.size !== 1) return ''
+    return this.#describe(limit, tables.values().next().value)
+  }
+
+  #table(n) {
+    for (let i = 0; n && i < this.#index.size; i++) {
+      if (n.role === 'table' || n.role === 'grid') return n.id
+      n = this.#index.get(n.parent)
+    }
+  }
+
+  #describe(limit, table) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100)
       throw new RangeError('Expected 1–100 actions')
     if (!this.ready) return ''
@@ -120,7 +154,8 @@ export class QueView {
         if (n.role === 'cell' && n.name && !n.action && !n.masked) cells.get(owner).push(n.name)
       }
     }
-    const actions = rows.filter((n) => n.action && !n.masked)
+    const actions = rows.filter((n) => n.action && !n.masked &&
+      (table === undefined || (group.has(n.id) && this.#table(n) === table)))
     const lines = []
     for (const n of actions.slice(0, limit)) {
       const state = ['disabled', 'checked', 'selected', 'pressed', 'expanded']

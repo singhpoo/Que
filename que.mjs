@@ -61,6 +61,28 @@ function reference(value) {
   throw new TypeError('Expected a control name or positive reference')
 }
 
+function resultQuery(spec, fresh) {
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec))
+    throw new TypeError('Expected a result condition')
+  const { role, name, within, timeoutMs = 2000, ...extra } = spec
+  if (Object.keys(extra).length || typeof role !== 'string' || !role.trim() ||
+      (!fresh && within !== undefined) || (!fresh && name === undefined) ||
+      (name !== undefined && (typeof name !== 'string' || !name.trim())))
+    throw new TypeError('Invalid result condition')
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 0 || timeoutMs > 10000)
+    throw new RangeError('Expected 0–10000 ms')
+  const terms = ['find']
+  if (within !== undefined) {
+    if (!Number.isSafeInteger(within) || within < 1) throw new RangeError('Invalid parent reference')
+    terms.push('within', String(within))
+  }
+  terms.push('role', quote(role))
+  if (name !== undefined) terms.push('name', quote(name))
+  if (fresh) terms.push('fresh')
+  else terms.push('enabled', 'true', 'details', 'wait')
+  return terms.join(' ') + ' ' + timeoutMs
+}
+
 function expected({ role, name, ...flags }) {
   const words = ['expect-ui', quote(role), quote(name)]
   for (const [key, value] of Object.entries(flags)) {
@@ -81,6 +103,7 @@ export class Que {
   #next = 0
   #pending = new Map()
   #held = new Map()
+  #receipts = new Map()
   #firstError
   #fatal
 
@@ -176,6 +199,14 @@ export class Que {
       : []
     reply.query = reply.queries.at(-1)
     this.#pending.delete(reply.worker)
+    if (reply.status === 'DONE' && reply.receiptCandidate && reply.sentInputs === 1 &&
+        !reply.remaining && reply.query?.count === 1) {
+      this.#receipts.set(reply.worker, {
+        ...reply.receiptCandidate,
+        packet: reply,
+        name: reply.query.hits[0].name,
+      })
+    }
     if (reply.status === 'ERROR') {
       const error = failure(reply, this.#held.get(reply.worker))
       this.#firstError ??= error
@@ -203,6 +234,7 @@ export class Que {
     if (this.#pending.has(worker))
       throw new QueError('Worker busy, await its reply before issuing another batch')
     const id = ++this.#next
+    this.#receipts.delete(worker)
     return new Promise((resolve, reject) => {
       this.#pending.set(worker, { id, resolve, reject })
       this.#child.stdin.write(JSON.stringify({ worker, id, batch }) + '\n')
@@ -215,17 +247,42 @@ export class Que {
     return reply
   }
 
-  async open(worker, url) {
-    return this.run(worker, 'open ' + quote(url))
+  /** Verify a known public status with a second read. Does not send inputs or finish a task. */
+  async verifyReceipt(action, expected) {
+    if (typeof expected !== 'string' || !expected.trim()) throw new TypeError('Expected public status')
+    const proof = this.#receipts.get(action?.worker)
+    if (!proof || proof.packet !== action || proof.name !== expected) return { verified: false }
+    const check = await this.run(action.worker, 'full')
+    const snapshot = check.changes?.find(c => c.scope === 'selected' && c.nodes)
+    const outcomes = snapshot?.nodes.filter(n =>
+      ['status', 'dialog', 'alert', 'alertdialog'].includes(n.role))
+    const verified = check.status === 'DONE' && !check.remaining && !check.sentInputs &&
+      snapshot?.document === proof.document && snapshot.revision === proof.revision &&
+      !snapshot.viewport && !snapshot.outline && !snapshot.brief &&
+      outcomes.length === 1 && outcomes[0].id === proof.id && outcomes[0].role === 'status' &&
+      outcomes[0].name === expected && !outcomes[0].text && !outcomes[0].masked
+    return { verified, check }
+  }
+
+  async open(worker, url, { waitUntil = 'load', ready, ...extra } = {}) {
+    if (Object.keys(extra).length || !['dom', 'load'].includes(waitUntil) ||
+        (waitUntil === 'dom' && ready === undefined))
+      throw new TypeError('Use load or dom with a ready condition')
+    const cmd = 'open ' + quote(url) + (waitUntil === 'dom' ? ' dom' : '')
+    return this.run(worker, ready === undefined ? cmd : cmd + ';' + resultQuery(ready, false))
   }
 
   async click(worker, target, options = {}) {
-    const { allowRemounts = false, expect = [], wait, ...extra } = options
+    const { allowRemounts = false, expect = [], wait, fresh, ...extra } = options
     if (Object.keys(extra).length || typeof allowRemounts !== 'boolean' || !Array.isArray(expect))
       throw new TypeError('Invalid click options')
     if (allowRemounts && typeof target !== 'number')
       throw new TypeError('allowRemounts needs a numeric reference')
     const command = 'click ' + reference(target) + (allowRemounts ? ' allow-remounts' : '')
+    if (fresh !== undefined) {
+      if (expect.length || wait !== undefined) throw new TypeError('Choose fresh or expect')
+      return this.run(worker, command + ';' + resultQuery(fresh, true))
+    }
     if (
       wait !== undefined &&
       (!expect.length || !Number.isInteger(wait) || wait < 0 || wait > 10000)
@@ -259,7 +316,7 @@ export class Que {
   }
 
   /** Return the query together with its delivery status, including on PAUSE. */
-  async find(worker, { within, nth, details = false, wait, gone, ...criteria } = {}) {
+  async find(worker, { within, nth, enabled, details = false, wait, gone, ...criteria } = {}) {
     const terms = ['find']
     for (const [key, value] of Object.entries(criteria)) {
       if (!filters.has(key)) throw new TypeError('Unknown filter ' + key)
@@ -270,6 +327,10 @@ export class Que {
       if (!Number.isSafeInteger(within) || within < 1)
         throw new RangeError('Invalid parent reference')
       terms.push('within', String(within))
+    }
+    if (enabled !== undefined) {
+      if (typeof enabled !== 'boolean') throw new TypeError('Expected boolean enabled')
+      terms.push('enabled', String(enabled))
     }
     if (terms.length === 1) throw new TypeError('find needs a filter')
     if (nth !== undefined) {

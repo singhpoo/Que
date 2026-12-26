@@ -545,6 +545,7 @@
       if (contains != null && !n.name.toLowerCase().includes(contains)) continue
       const e = live.get(n.id)
       if (!e?.isConnected) continue
+      if (q.enabled != null && (q.enabled === disabled(e) || !visible(e))) continue
       if (scope) {
         let p = n
         while (p && p.parent !== q.within) p = previous.get(p.parent)
@@ -744,5 +745,6 @@
     return take(false, 0, null, floor)
   }
   /* SEMANTICS */
-  globalThis.surface = { read, take, wait, target, prepare, semantic, query, probe, afterFrame, fileInput }
+  const atUrl = url => location.href === new URL(url).href
+  globalThis.surface = { read, take, wait, target, prepare, semantic, query, probe, afterFrame, fileInput, atUrl }
 })()

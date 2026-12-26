@@ -38,8 +38,10 @@ another action. The `downloads` command also works during a pause.
 | `downloads` | List new ordinary files in the output directory as JSON, with names and byte counts. The list skips existing filenames, dotfiles and Chromium partial files. Use a directory reserved for this process. |
 | `downloads filename` | Wait up to three seconds for the requested new file, returning the list or a `download_timeout` pause. A large transfer can outlast this check. Inspect again with `downloads`. |
 | `url` and `title` | Read the URL and document title of the selected document as JSON strings. |
-| `back`, `forward` and `reload` | Navigate in the main document and return a fresh snapshot. Start a batch with the navigation command. A missing history entry pauses with `no_history`. |
+| `back`, `forward` and `reload` | Start a batch in the main document. Que returns a fresh snapshot and pauses before any queued input, even on a normal reload. A missing history entry pauses with `no_history`. |
 | `image x y width height` | Return a PNG region in CSS pixels relative to the selected viewport. Use integer coordinates and positive dimensions, with an area up to 2.5 million CSS pixels. |
+
+Prefer a standalone history command. When `reload;click Save` pauses with `navigation`, verify the destination and the record first. The click remains pending. Use `cancel` and obtain fresh references when the document changed. Resume only if the proposed operation is still appropriate. A concurrent navigation can win the race to finish loading. When `open URL` has a later input in its batch, Que checks the final URL against the requested destination. A redirect holds that input for review. Standalone opens can follow redirects normally. URL equality alone cannot establish the identity of a record.
 
 Use `quit` to close Chromium cleanly and allow profile data to flush. Run
 `python3 test/workflow.py -v` to test these commands offline against local

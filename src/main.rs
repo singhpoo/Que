@@ -740,6 +740,15 @@ impl Tab {
         let mut cause = initial.to_string();
         let start = Instant::now();
         let mut old = self.view.clone();
+        let row = step["ref"].as_u64().and_then(|target| {
+            matches!(
+                step["kind"].as_str(),
+                Some("click" | "rightclick" | "dblclick")
+            )
+            .then(|| old.row_context(target))
+            .flatten()
+            .map(|facts| (target, facts))
+        });
         let mut sent = false;
         let click_ref = step["ref"]
             .as_u64()
@@ -757,6 +766,16 @@ impl Tab {
                 self.observe(c, false, 16).await?
             };
             if update["reason"].is_string() && !self.permits_remount(step, &update) {
+                break update;
+            }
+            if step["fresh_trigger"] == true && old.rev != self.view.rev {
+                update["reason"] = json!("state_changed");
+                break update;
+            }
+            if let Some((target, expected)) = &row
+                && self.view.row_context(*target).as_ref() != Some(expected)
+            {
+                update["reason"] = json!("state_changed");
                 break update;
             }
             if start.elapsed() >= Duration::from_millis(1000) {

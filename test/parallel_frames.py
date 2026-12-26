@@ -49,6 +49,18 @@ class RemoteFrames(unittest.IsolatedAsyncioTestCase):
             button,input{margin:5px} .cover{position:fixed;inset:0;background:orange;z-index:9}
             </style>"""
         base=f'/{case}/{w}/'
+        if case == 'swap':
+            if page == 'shell':
+                return style + f"""<button onclick="editor.src='{base}local'">Local</button>
+                  <button onclick="editor.src='{self.remote+base}final'">Return</button>
+                  <output id=phase>pending</output>
+                  <script>onmessage=e=>{{
+                    if(e.source===editor.contentWindow)phase.textContent=e.data
+                  }}</script>
+                  <iframe id=editor name="slot-{w}" src="{self.remote+base}initial"></iframe>
+                  <iframe name="other-{w}" src="{self.remote+base}other"></iframe>"""
+            return style + f"""<h1>{page}-{w}</h1><input aria-label=Field>
+                <script>onload=()=>parent.postMessage('{page}-{w}','{self.main}')</script>"""
         def mask(kind):
             return '<div class=cover>Busy</div>' if case==kind else ''
         if page=='shell':
@@ -100,6 +112,41 @@ class RemoteFrames(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(*(work(i) for i in range(4)))
         self.assertCountEqual(self.events,
             [f'/receipt/{w}/Saved-{w}-R{w}a{i}' for w in range(4) for i in range(4)])
+
+    async def test_cached_target_after_two_renderer_swaps_rejects_old_refs(self):
+        async with AsyncBrowser(4, changes=True) as b:
+            async def work(w):
+                async def run(command):
+                    reply = await b.run(w, command)
+                    self.assertEqual(reply['status'], 'DONE', reply)
+                    return reply
+
+                async def enter(page):
+                    listing = await run('frames')
+                    entries = json.loads(listing['text'][7:])
+                    self.assertEqual(len(entries), 2)
+                    editor, = [f for f in entries if f['name'] == f'slot-{w}']
+                    self.assertEqual(editor['url'], f'{self.remote}/swap/{w}/{page}')
+                    r = await run('frame ' + str(editor['frame']))
+                    self.assertIn(f'heading:{page}-{w}', r['text'])
+                    field, = [n for n in r['changes'][0]['nodes'] if n['role'] == 'textbox']
+                    return field['id']
+
+                await run(f'open {self.main}/swap/{w}/shell')
+                await run(f'expect status initial-{w}')
+                old = await enter('initial')
+                await run('frame main')
+                await run(f'click Local;expect status local-{w}')
+                # Listing here would evict the cache and hide the defect.
+                await run(f'click Return;expect status final-{w}')
+                new = await enter('final')
+                self.assertNotEqual(old, new)
+                stale = await b.run(w, f'fill {old} wrong')
+                self.assertEqual((stale['reason'], stale['sentInputs']), ('stale_ref', 0))
+                await run('cancel')
+                self.assertIn('"value":""', (await run('get Field'))['text'])
+                self.assertIn(f'"value":"ok{w}"', (await run(f'fill {new} ok{w};get Field'))['text'])
+            await asyncio.gather(*(work(i) for i in range(4)))
 
     async def test_outer_and_inner_masks_and_rotation_block_pointer_and_fill(self):
         async with AsyncBrowser(3) as b:

@@ -98,6 +98,16 @@ Check for exactly one matching panel and an empty Name field before resuming. Th
 
 **Wait for the intended transition.** A delayed panel can arrive after the driver has advanced to the next step. Stop the batch at a decision boundary or insert a positive condition before the next input. A click alone does not prove that a save or navigation finished.
 
+## Test a delayed result
+
+Put an old choice inside the same panel as the new choices. Use [a scoped fresh wait](CONTROLS.md#wait-for-a-result-of-one-click) and assert the returned identities. Repeat with an unrelated button that opens before the results. Expect one sent click and a pending wait. Verify independently that no later action ran. On a timeout, resume the read once and check that the trigger still ran exactly once. The [runnable tests](test/result.test.mjs) also cover price changes, redirects, disabled controls and duplicate receipts.
+
+```sh
+node --test --test-concurrency=1 test/result.test.mjs
+```
+
+To compare native Que and Playwright Rust with the same observation checkpoints, use the [local benchmark instructions](benchmarks/rust/README.md).
+
 ## Test a predictable screen
 
 Open the form on the first line of [edit.agent](examples/edit.agent). Then send this batch.

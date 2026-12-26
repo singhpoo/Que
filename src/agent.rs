@@ -1,6 +1,8 @@
 use super::*;
 use std::collections::VecDeque;
 mod expected;
+mod fresh;
+mod guards;
 mod metrics;
 type Tabs = HashMap<u64, Tab>;
 
@@ -232,6 +234,14 @@ fn parse(src: &str) -> Result<VecDeque<V>> {
         return Err("empty batch".into());
     }
     for (i, s) in steps.iter().enumerate() {
+        if s["condition"] == "fresh"
+            && (i == 0
+                || steps[i - 1]["kind"] != "click"
+                || steps[i - 1]["ref"].is_null()
+                || steps[i - 1].get("expected_ui").is_some())
+        {
+            return Err("fresh must immediately follow a reference click without expect-ui".into());
+        }
         match s["kind"].as_str().unwrap() {
             "replan" if i != 0 || steps.len() == 1 => {
                 return Err("start replan with a replacement batch".into());
@@ -560,6 +570,7 @@ impl Agent {
         let mut images = vec![];
         let mut executed = 0usize;
         let mut inputs = 0usize;
+        let mut sent_inputs = 0usize;
         let mut reason = String::new();
         let mut dispatched = V::Bool(false);
         let mut unknown = false;
@@ -567,8 +578,13 @@ impl Agent {
         let tab = tabs.get(&key).ok_or("unknown tab")?;
         let dialog = c.has_dialog(&tab.session);
         let first = batch[0]["kind"].as_str().unwrap();
+        if !matches!(first, "open" | "back" | "forward" | "reload" | "resume") {
+            guards::bind(&tab.view, &mut batch);
+        }
+        let first = batch[0]["kind"].as_str().unwrap();
         let mut location = (1, first.to_owned(), V::Null);
         let mut mismatch = None;
+        let mut receipt = None;
         let replacing = first == "replan";
         let resuming = first == "resume" || replacing;
         let inspection = batch.iter().all(|s| {
@@ -680,22 +696,7 @@ impl Agent {
                 executed += 1;
                 continue;
             }
-            let input = controls::is_input(k)
-                || matches!(
-                    k.as_str(),
-                    "click"
-                        | "upload"
-                        | "hover"
-                        | "fill"
-                        | "press"
-                        | "type"
-                        | "drag"
-                        | "wheel"
-                        | "date"
-                        | "set"
-                        | "select"
-                        | "choose"
-                );
+            let input = guards::input(k);
             #[cfg(feature = "diagnostics")]
             if self.benchmark && inputs >= self.budget {
                 break;
@@ -771,6 +772,21 @@ impl Agent {
                 reason = e.to_string();
                 break;
             }
+            if guards::row_changed(v, &mut s) {
+                lines.push(format!("ROW_CHANGED {}", s["ref"]));
+                reason = "state_changed".into();
+                break;
+            }
+            if k == "click"
+                && let Some(next) = batch.get_mut(1)
+                && next["condition"] == "fresh"
+            {
+                if let Err(cause) = fresh::bind(v, next) {
+                    reason = cause.into();
+                    break;
+                }
+                s["fresh_trigger"] = json!(true);
+            }
             let trigger = s.get("expected_ui").and_then(|_| {
                 v.positions
                     .get(&s["ref"].as_u64()?)
@@ -780,6 +796,7 @@ impl Agent {
                 .as_ref()
                 .and_then(|_| v.rows.iter().find(|row| row["focus"] == true).cloned());
             let call = match k.as_str() {
+                "find" if s["condition"] == "fresh" => V::Null,
                 "find" | "get" | "text" | "wait" => json!({"op":"query","step":s}),
                 "back" | "forward" | "reload" | "url" | "title" | "downloads" => {
                     json!({"op":k,"name":s["name"]})
@@ -800,7 +817,12 @@ impl Agent {
                 inputs += 1;
             }
             executed += 1;
-            let mut r = match send(c, tabs, key, call).await {
+            let result = if s["condition"] == "fresh" {
+                fresh::wait(c, tabs, key, &s, &mut lines).await
+            } else {
+                send(c, tabs, key, call).await
+            };
+            let mut r = match result {
                 Ok(r) => r,
                 Err(e) => {
                     let msg = e.to_string();
@@ -872,6 +894,26 @@ impl Agent {
                 if batch.get(1).is_some_and(|s| s["kind"] == "observe") {
                     batch.remove(1);
                 }
+                if r["reason"].is_null()
+                    && batch
+                        .iter()
+                        .skip(1)
+                        .any(|s| guards::input(s["kind"].as_str().unwrap_or_default()))
+                {
+                    // A history command names no destination. A newer loader
+                    // can belong to a competing navigation. For an explicit
+                    // open, compare the resolved URL in the observed world.
+                    let tab = &tabs[&key];
+                    let verified = k == "open"
+                        && tab
+                            .eval(c, &format!("surface.atUrl({})", s["url"]), true)
+                            .await
+                            .is_ok_and(|v| v == true);
+                    guards::bind(&tab.view, &mut batch);
+                    if !verified {
+                        r["reason"] = json!("navigation");
+                    }
+                }
             }
             if k == "open" && s["outline"] == true && r["viewport"] != true {
                 outline(&mut tabs.get_mut(&key).unwrap().view, &mut r);
@@ -879,6 +921,28 @@ impl Agent {
             if k == "image" && r["data"].is_string() {
                 images.push(r["data"].take());
                 lines.push("IMAGE".to_owned());
+            }
+            // Return a match from the very first change even when the
+            // triggering click itself paused. Never suppress the pause.
+            if s["fresh_trigger"] == true
+                && r["dispatched"] == true
+                && r["reason"] == "new_ui"
+                && let Ok(Some(hit)) = fresh::answer(&tabs[&key].view, &batch[1])
+            {
+                r["query"] = hit;
+                batch.remove(1);
+            }
+            // A host can opt into read-only confirmation for a known public
+            // outcome. Never infer success from an arbitrary matching string.
+            if s["condition"] == "fresh"
+                && executed == 2
+                && batch.len() == 1
+                && sent_inputs == 1
+                && r["reason"].is_null()
+                && self.return_changes
+                && !inspection
+            {
+                receipt = fresh::candidate(&tabs[&key], &s, &r["query"]);
             }
             if let Some(ms) = s["ui_wait"].as_u64()
                 && r["dispatched"] == true
@@ -972,6 +1036,9 @@ impl Agent {
                 }
             }
             let blocked = input && r["dispatched"] == false;
+            if input && r["dispatched"] == true {
+                sent_inputs += 1;
+            }
             dispatched = if input {
                 r["dispatched"].clone()
             } else {
@@ -1042,6 +1109,7 @@ impl Agent {
             "DONE"
         };
         let mut reply = json!({"status":status,"reason":reason,"remaining":left,"executed":executed,"inputs":inputs,
+            "sentInputs":sent_inputs,
             "dispatched":dispatched,"text":lines.text.join("\n"),"images":images,"outcome":outcome.take()});
         if let Some(changes) = lines.changes {
             reply["changes"] = V::Array(changes);
@@ -1054,6 +1122,11 @@ impl Agent {
         }
         if let Some(detail) = mismatch {
             reply["mismatch"] = detail;
+        }
+        if let Some(candidate) = receipt
+            && status == "DONE"
+        {
+            reply["receiptCandidate"] = candidate;
         }
         Ok(reply)
     }
@@ -1120,7 +1193,7 @@ pub(super) async fn cli() -> Result<()> {
             }
             "--help" => {
                 println!(
-                    "CHROMIUM_PATH=/path/to/chromium que --agent [--offline] [--strict] [--metrics | --tokens] [--pause-window MS] [--script FILE | --workers N [--changes]]\nOne batch per line. Separate steps with ; or use a multiline script file.\n--workers N (1..16) uses JSON lines with worker, id, batch. Add --changes for ordered row patches. Use reset between independent jobs.\n--metrics counts bytes, rows and time. --tokens adds o200k_base counts (build with --features tokens).\nopen URL [dom] [viewport|outline|brief] | observe | full | text ref | image [ref] | click ref [allow-remounts] | hover ref | fill ref text | type text | press key\npoint x y | move x y | drag x y x2 y2 | wheel x y dx dy | expect [role] name | click ref;expect-ui role name [states] [wait ms]\nform ref text ... | date ref YYYY-MM-DD | choose ref query | set ref number | select ref label | row ref text\nresume | cancel | replan;replacement | accept [text] | dismiss | quit\ntabs | newtab | tab N | closetab | frames [ending suffix] | frame N|main\nfind filters [details] [wait ms | gone ms] | get ref | wait condition | down | up | dblclick | rightclick | focus | blur | check | uncheck | selecttext | keydown | keyup\nback | forward | reload | url | title | upload ref filename | downloads [filename] | image x y width height | network | console"
+                    "CHROMIUM_PATH=/path/to/chromium que --agent [--offline] [--strict] [--metrics | --tokens] [--pause-window MS] [--script FILE | --workers N [--changes]]\nOne batch per line. Separate steps with ; or use a multiline script file.\n--workers N (1..16) uses JSON lines with worker, id, batch. Add --changes for ordered row patches. Use reset between independent jobs.\n--metrics counts bytes, rows and time. --tokens adds o200k_base counts (build with --features tokens).\nopen URL [dom] [viewport|outline|brief] | observe | full | text ref | image [ref] | click ref [allow-remounts] | hover ref | fill ref text | type text | press key\npoint x y | move x y | drag x y x2 y2 | wheel x y dx dy | expect [role] name | click ref;expect-ui role name [states] [wait ms]\nform ref text ... | date ref YYYY-MM-DD | choose ref query | set ref number | select ref label | row ref text\nresume | cancel | replan;replacement | accept [text] | dismiss | quit\ntabs | newtab | tab N | closetab | frames [ending suffix] | frame N|main\nclick ref;find [within parent] role ROLE [name NAME] fresh ms\nfind filters [details] [wait ms | gone ms] | get ref | wait condition | down | up | dblclick | rightclick | focus | blur | check | uncheck | selecttext | keydown | keyup\nback | forward | reload | url | title | upload ref filename | downloads [filename] | image x y width height | network | console"
                 );
                 return Ok(());
             }
@@ -1156,8 +1229,24 @@ pub(super) async fn cli() -> Result<()> {
     .await??;
     agent.windows.offline = offline;
     let mut failed = false;
-    for line in script.into_iter().map(Ok).chain(io::stdin().lock().lines()) {
-        let src = line?;
+    // Keep processing browser events while the host is deciding. A thread
+    // blocked on stdin must never block this single-thread CDP executor.
+    let mut stdin = workers::reader(2);
+    loop {
+        let src = if let Some(initial) = script.take() {
+            initial
+        } else if let Some(line) = stdin.recv().await {
+            let mut value = String::from_utf8(line?)?;
+            if value.ends_with('\n') {
+                value.pop();
+                if value.ends_with('\r') {
+                    value.pop();
+                }
+            }
+            value
+        } else {
+            break;
+        };
         if src.trim() == "quit" {
             break;
         }
@@ -1235,6 +1324,15 @@ mod tests {
     fn rejects_entire_bad_batch() {
         for src in [
             "click 1;unexpected",
+            "find role radio fresh 300",
+            "click 1;wait 5;find role radio fresh 100",
+            "point 3 2;find role radio fresh 100",
+            "click 1;expect-ui button Go;find role radio fresh 100",
+            "click 1;find role radio fresh 10001",
+            "click 1;find role radio nth 1 fresh 100",
+            "click 1;find within 0 role radio fresh 100",
+            "click 1;find name Buy fresh 100",
+            "click 1;find role radio details fresh 100",
             "click 1;resume",
             "fill x \"bad",
             "point NaN 2",
@@ -1244,6 +1342,16 @@ mod tests {
         ] {
             assert!(parse(src).is_err(), "{src}");
         }
+    }
+    #[test]
+    fn fresh_query_is_tied_to_a_single_reference_click() {
+        let steps = parse("replan;click 2;find within 3 role status name Saved fresh 250").unwrap();
+        assert_eq!(steps[2]["condition"], "fresh");
+        assert_eq!(
+            steps[2]["filters"],
+            json!({"within":3,"role":"status","name":"Saved"})
+        );
+        assert_eq!(steps[2]["ms"], 250);
     }
     #[test]
     fn cannot_spoof_frame() {

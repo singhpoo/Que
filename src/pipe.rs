@@ -119,6 +119,9 @@ impl Registry {
             if let Some(session) = msg["params"]["sessionId"].as_str()
                 && let Some(inbox) = self.sessions.remove(session).and_then(|s| s.upgrade())
             {
+                // No response is guaranteed after detachment. Unblock only
+                // operations on this session and ignore any late replies.
+                self.pending.retain(|_, p| p.session != session);
                 let mut events = inbox.borrow_mut();
                 events.dialogs.remove(session);
                 events.popups.remove(session);
@@ -362,6 +365,18 @@ impl Pipe {
             .borrow_mut()
             .sessions
             .retain(|_, s| s.strong_count() != 0);
+    }
+
+    /// A frame can keep its target ID across a renderer swap. Reuse only
+    /// a session still registered to this worker's current event inbox.
+    pub fn owns_live_session(&self, session: &str) -> bool {
+        self.connection
+            .state
+            .borrow()
+            .sessions
+            .get(session)
+            .and_then(Weak::upgrade)
+            .is_some_and(|owner| Rc::ptr_eq(&owner, &self.inbox))
     }
 
     pub fn world(&self, session: &str, id: i64, frame: &str) -> Result<World> {

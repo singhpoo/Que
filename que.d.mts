@@ -65,6 +65,7 @@ export interface Matches<T extends Hit = Hit> {
 
 export interface FindOptions {
   role?: string
+  enabled?: boolean
   name?: string
   iname?: string
   contains?: string
@@ -94,7 +95,12 @@ export interface ClickOptions {
   allowRemounts?: boolean
   expect?: readonly ExpectedUI[]
   wait?: number
+  fresh?: { role: string; name?: string; within?: number; timeoutMs?: number }
 }
+
+type ReadyTarget = { role: string; name: string; timeoutMs?: number }
+export type OpenOptions = { waitUntil?: 'load'; ready?: ReadyTarget }
+  | { waitUntil: 'dom'; ready: ReadyTarget }
 
 export interface Metrics {
   elapsedUs: number
@@ -128,6 +134,8 @@ export interface Reply<T = Query> extends Packet {
   remaining: number
   dispatched: boolean | null
   inputs: number
+  sentInputs: number
+  receiptCandidate?: { document: number; revision: number; id: number }
   executed: number
   images: string[]
   text: string
@@ -146,7 +154,13 @@ export class Que {
   run(worker: number, batch: string): Promise<Reply>
   replan(worker: number, batch: string): Promise<Reply>
   done(worker: number, batch: string): Promise<Reply & { status: 'DONE' }>
+  verifyReceipt(action: Reply, expected: string): Promise<{ verified: boolean; check?: Reply }>
   open(worker: number, url: string): Promise<Reply>
+  open(worker: number, url: string, options: OpenOptions & { ready: ReadyTarget }): Promise<Reply<Matches<Control>>>
+  open(worker: number, url: string, options: OpenOptions): Promise<Reply>
+  click(worker: number, target: string | number, options: {
+    fresh: NonNullable<ClickOptions['fresh']>
+  }): Promise<Reply<Matches>>
   click(
     worker: number,
     target: string,

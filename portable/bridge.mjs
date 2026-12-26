@@ -232,7 +232,7 @@ async function evaluate(tab, { expression, contextId }) {
     )
     return null
   }
-  const call = /^surface\.(target|prepare|semantic|take|query|probe|afterFrame)\((.*)\)$/s.exec(
+  const call = /^surface\.(target|prepare|semantic|take|query|probe|afterFrame|atUrl)\((.*)\)$/s.exec(
     expression,
   )
   if (!call) throw Error('unsupported portable expression')

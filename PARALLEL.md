@@ -90,6 +90,8 @@ Start `bin/que --agent --workers 4 --strict`. Add `--offline` for local files an
 
 ## Cancellation and limits
 
+`inputs` counts input steps attempted by the batch. `sentInputs` counts steps with confirmed dispatch. `dispatched` describes only the stopping step. For example, a fill, two clicks and a delayed `find` can stop at step 4 with `sentInputs: 3` and `dispatched: false`. Review `remaining` and `reason` before continuing. An unknown outcome still requires inspection. Never infer that a failed command is safe to repeat from a zero count alone.
+
 Canceling a Python await does not retract the action. The client reserves that slot. Call `await browser.recover(worker)` to collect the original response. Closing with an unrecovered call raises `BrowserError`. A worker that exceeds its 15-second batch deadline returns `driver_timeout` and is retired. Other workers can continue. A lost browser connection affects all workers.
 
 Use separate processes for different trust boundaries. Workers share the browser process, host resources and network access. Worker mode supports the native Chromium backend with temporary contexts. It rejects `--script`, portable engines, persistent profiles and file transfer directories. For those workflows, use [single-session mode](NATIVE.md).

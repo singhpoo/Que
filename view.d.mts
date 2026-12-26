@@ -7,4 +7,5 @@ export class QueView {
   readonly rows: readonly Readonly<Row>[]
   apply(reply: Reply | Failure): boolean
   recap(limit?: number): string
+  alternatives(limit?: number): string
 }

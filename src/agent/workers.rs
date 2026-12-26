@@ -53,7 +53,7 @@ impl Worker {
             self.dispose().await?;
             return Ok(
                 json!({"status":"DONE","reason":"","text":"","dispatched":false,
-                "images":[],"executed":0,"inputs":0,"remaining":0,"outcome":null}),
+                "images":[],"executed":0,"inputs":0,"sentInputs":0,"remaining":0,"outcome":null}),
             );
         }
         if self.tabs.is_empty() {
@@ -154,6 +154,12 @@ fn validate(request: &V, workers: &[Option<Worker>]) -> std::result::Result<usiz
 
 // Keep blocking terminal I/O off the browser event loop. Limit both the
 // encoded line and queued responses, including when the host stops reading.
+pub(super) fn reader(capacity: usize) -> mpsc::Receiver<io::Result<Vec<u8>>> {
+    let (tx, rx) = mpsc::channel(capacity);
+    std::thread::spawn(move || input(tx));
+    rx
+}
+
 fn input(tx: mpsc::Sender<io::Result<Vec<u8>>>) {
     let mut stdin = io::stdin().lock();
     loop {
@@ -222,8 +228,7 @@ pub(super) async fn serve(
             })
         })
         .collect();
-    let (tx, mut input_rx) = mpsc::channel(count * 2);
-    std::thread::spawn(move || input(tx));
+    let mut input_rx = reader(count * 2);
     let (output_tx, rx) = mpsc::channel(count);
     let writer = std::thread::spawn(move || output(rx));
     let mut tasks = JoinSet::<(usize, Worker, V)>::new();

@@ -27,6 +27,7 @@ get 21
 | `label` | Associated label, ARIA label or resolved ARIA label reference |
 | `placeholder`, `alt`, `title`, `testid` | Exact attribute value. The test identifier uses `data-testid`. |
 | `within` | Descendants of a numeric reference |
+| `enabled true` or `enabled false` | Visible controls in the requested enabled state. Action hit testing still applies. |
 | `nth` | Zero-based match in document order |
 
 A `QUERY` line contains JSON. The count covers all matches before applying `nth`. The response includes up to 20 hits, or a single hit when `nth` is set.
@@ -41,6 +42,20 @@ Append `details` after the filter pairs to include the same state as `get` for e
 Append `wait ms` after any `details` to wait for a hit, including the requested `nth` if present. Append `gone ms` to wait for zero matches. Omit `nth` for `gone`. A viewport-only index cannot prove absence. Timed finds accept 0 through 10,000 ms. They wake on mutations and periodically check properties that can change without an event.
 
 Read any `QUERY` line even on `PAUSE new_ui`. A satisfied read is consumed. If a different control interrupted the wait before a match, the pending steps still include the wait. Inspect the changes before resuming. A timeout yields `effect_timeout`.
+
+### Wait for a result of one click
+
+Use `fresh` when a result may already exist. Suppose panel 81 contains old delivery times and button 85 starts a new lookup. Submit a single batch.
+
+```text
+click 85;find within 81 role radio fresh 800
+```
+
+Que records **every** matching row immediately before the click, including matches outside the panel. It returns only new matching references under 81. An old option moved into 81 cannot satisfy the wait. With `name`, a status that changes from “Draft” to the exact requested name can qualify. A new DOM node with the same label as an old option can also qualify. Verify the business meaning and any duplicates before selecting a result.
+
+Use `click REF;find [within PARENT] role ROLE [name NAME] fresh MS` with a full current view. Use `full` first if the view is filtered, folded or incomplete. `fresh` accepts 0–10,000 ms and cannot be combined with `details`, `nth`, additional filters or `expect-ui`. The scope must already exist. A missing scope holds the click. Never carry references across documents, workers or frames.
+
+If the action opens a new control, review `PAUSE new_ui` even when `QUERY` contains the answer. An interrupted, unsatisfied read remains pending. On timeout, `resume` can run that read again after a revision check. It never repeats a delivered click. Use `cancel` to discard the remaining steps.
 
 Use `text ref` to read rendered text from a single row with line breaks and spacing preserved. Parse the JSON object after `QUERY ` and read its `text` field. This is useful for copying a preformatted block. For controls, use `get ref` instead.
 

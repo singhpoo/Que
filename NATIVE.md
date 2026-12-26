@@ -157,6 +157,12 @@ Pointer positions and image regions are relative to the selected viewport. An un
 
 ## Interruption policy
 
+For a delayed result, submit `click 85;find within 81 role radio fresh 800` with current references. A new option can arrive with the interruption itself. See [fresh result semantics](CONTROLS.md#wait-for-a-result-of-one-click). Check `remaining` and the stopping step before continuing. A wait may report `sent=false` after earlier clicks were delivered. [Worker replies](PARALLEL.md#use-json-lines-from-another-language) also give the confirmed count as `sentInputs`.
+
+When a click targets a table row already present in the view, Que binds the row's visible labels, identities and selection states before earlier steps can change them. If these facts change, a pending click can return `PAUSE state_changed` and `ROW_CHANGED ref`. Review the row and issue a new plan. Que does not infer a price limit or verify facts outside that row. Keep a final purchase or submission separate.
+
+Use standalone [history commands](WORKFLOW.md) to inspect the new destination before acting. After an iframe navigates across origins, list `frames` again and reselect the current frame. Que discards detached browser sessions. If a frame vanishes during an action, inspect the parent and any receipt before deciding what to do next.
+
 The optional `--pause-window MS` setting collects up to one additional visible change before saving a pause. Choose 0 through 250 ms. The default is 0. It applies to a delivered `new_ui` stop in the main document with a pending tail and a usable observation. It skips unexpected declaration mismatches and selected frames. This can catch late status text in the same reply. It never approves the remaining steps. If no change arrives, the pause takes up to the full window longer. For a specific result, use an explicit condition.
 
 - Start with `--strict` for automated tests. Failure pauses such as `effect_timeout` make the eventual exit nonzero even after `cancel`. Ordinary decision pauses (`new_ui`, `held`, `dialog`, `dialog_handled`, `popup`, `navigation`, `state_changed`) can still be handled. Always assert the expected response and outcome.

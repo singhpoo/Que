@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
 import { spawn } from 'node:child_process'
+import { resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -18,18 +19,22 @@ const shell = local('./isolated-shell.sh')
 const binary = process.env.QUE_BINARY || local('../bin/que')
 const digest = p => createHash('sha256').update(readFileSync(p)).digest('hex')
 const [name, subset, reps, cycles, ...modes] = process.argv.slice(2)
-if (!/^[a-z0-9-]+$/.test(name) || !['all','remote','depth'].includes(subset) ||
+if (!/^[a-z0-9-]+$/.test(name) || !['all','remote','depth','skip-remote-scaled'].includes(subset) ||
     !Number.isInteger(+reps) || +reps<1 || !Number.isInteger(+cycles) || +cycles<1 ||
-    !modes.length || modes.some(m=>!/^(pw|shared):([1-9]|1[0-6])$/.test(m))) {
-  throw Error('Use name all|remote|depth repeats cycles shared:4 [pw:4 ...]')
+    !modes.length || modes.some(m=>!/^(pw|shared|rust):([1-9]|1[0-6])$/.test(m))) {
+  throw Error('Use name all|remote|depth|skip-remote-scaled repeats cycles shared:4 [pw:4 rust:4 ...]')
 }
 mkdirSync(local('runs'), {recursive:true})
 const file = local('runs/'+name+'.json')
 if (existsSync(file)) throw Error('Choose a new run label')
-const selected = subset === 'all' ? cases : subset === 'depth' ? ['remote-wrapper'] :
+const selected = subset === 'skip-remote-scaled' ? cases.filter(c=>c!=='remote-scaled') :
+  subset === 'all' ? cases : subset === 'depth' ? ['remote-wrapper'] :
   ['cross-site','remote-nested','remote-wrapper','sandbox','remote-scaled','cross-site-review']
+const rust = modes.some(m=>m.startsWith('rust:')) &&
+  resolve(process.env.CARGO_TARGET_DIR || local('rust/target'),'release/pw-portal')
 const results = {
   suite:'frames', subset, sha:digest(binary), playwright:require('playwright/package.json').version,
+  ...(rust ? { rustSha:digest(rust), rustSolver:digest(local('rust/portal.rs')), rustBinding:'0.20.1' } : {}),
   receiptTimeoutMs:2000, harness:digest(local('frames.mjs')),
   fixture:digest(local('./portal.mjs')), solver:digest(local('./solve.mjs')), runs:[],
 }
@@ -49,8 +54,12 @@ async function pool(mode,count) {
     } catch(e) { await browser.close();throw e }
   }
   const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('BROWSER_')))
-  const child = spawn(binary,['--agent','--workers',String(count)],{
-    stdio:['pipe','pipe','ignore'],env:{...env,CHROMIUM_PATH:shell},
+  const isRust = mode==='rust'
+  if (isRust) Object.assign(env, {
+    PLAYWRIGHT_NODE_EXE:process.execPath, PLAYWRIGHT_CLI_JS:local('../node_modules/playwright-core/cli.js'),
+  })
+  const child = spawn(isRust?rust:binary,isRust?[String(count)]:['--agent','--workers',String(count)],{
+    stdio:['pipe','pipe',isRust?'inherit':'ignore'],env:{...env,CHROMIUM_PATH:shell},
   })
   const exit = once(child,'close')
   const awaiting = new Map()
@@ -68,7 +77,7 @@ async function pool(mode,count) {
     awaiting.clear()
   })
   const workers=Array.from({length:count},(_,worker)=>({
-    mode:'que', log:[], held:false,
+    mode:isRust?'rust':'que', log:[], held:false,
     async send(op) {
       const id=++seq
       const r=await new Promise((resolve,reject)=>{
@@ -76,7 +85,7 @@ async function pool(mode,count) {
         child.stdin.write(JSON.stringify({worker,id,batch:op})+'\n')
       })
       this.held=r.status==='PAUSE'
-      this.log.push({op:op.split(' ')[0],text:r.text||'',status:r.status,reason:r.reason,dispatched:r.dispatched})
+      this.log.push({op:isRust?'job':op.split(' ')[0],text:r.text||'',status:r.status,reason:r.reason,dispatched:r.dispatched})
       if (r.status==='ERROR') throw Error(r.reason)
       return r
     },
@@ -115,7 +124,10 @@ async function run(spec,round) {
         const t=performance.now()
         d.log=[]
         let error
-        try { await solve(d,attempt) }
+        try {
+          if (d.mode==='rust') await d.send({name,seed,url:attempt.url})
+          else await solve(d,attempt)
+        }
         catch(e) { error=e.message.split('\n')[0].slice(0,100) }
         const raw=d.log
         const row={case:name,index,seed,worker,ms:ms(t),error,events:attempt.events,
@@ -147,9 +159,9 @@ try {
   for(let r=0;r<Number(cycles);r++) {
     const i=r%modes.length
     for(const spec of [...modes.slice(i),...modes.slice(0,i)]) {
-      if(digest(binary)!==results.sha) throw Error('binary changed')
+      if(digest(binary)!==results.sha || (rust && digest(rust)!==results.rustSha)) throw Error('binary changed')
       results.runs.push(await run(spec,r))
-      if(digest(binary)!==results.sha) throw Error('binary changed during run')
+      if(digest(binary)!==results.sha || (rust && digest(rust)!==results.rustSha)) throw Error('binary changed during run')
       writeFileSync(file,JSON.stringify(results,null,1)+'\n')
     }
   }

@@ -6,6 +6,20 @@ import { parse } from '../benchmarks/decisions/driver.mjs'
 import { judge } from '../benchmarks/decisions/grade.mjs'
 
 test('the action channel accepts only the trial grammar', () => {
+  const fresh = 'click e4;find within 3 role radio fresh 800'
+  assert.throws(() => parse(fresh))
+  assert.deepEqual(parse(fresh, true), [
+    ['click', 'e4'],
+    ['find', 'within 3 role radio fresh 800'],
+  ])
+  for (const s of [
+    'find within 3 role radio fresh 5',
+    fresh + '0',
+    'click 1;find role radio fresh 4',
+    'wait 1;find within 1 role button fresh 50',
+    'click 2;find within x role button fresh 6',
+  ])
+    assert.throws(() => parse(s, true))
   assert.deepEqual(parse('click f1e2; set e4 1.4; fill 31 Sam Vale'), [
     ['click', 'f1e2'],
     ['set', 'e4', '1.4'],

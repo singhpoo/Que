@@ -12,7 +12,24 @@ export async function recap(q: Que) {
 }
 
 export async function review(q: Que) {
-  const controls = await q.find(0, { role: 'switch', iname: 'Voices', details: true, wait: 500 })
+  const ready = await q.open(0, 'about:blank', {
+    waitUntil: 'dom',
+    ready: { role: 'button', name: 'Check', timeoutMs: 200 },
+  })
+  const enabled: boolean | undefined = ready.query?.hits[0]?.enabled
+  if (enabled) {
+    const update = await q.click(0, 'Check', {
+      fresh: { role: 'status', name: 'Saved 73', within: 1, timeoutMs: 500 },
+    })
+    const proof = await q.verifyReceipt(update, 'Saved 73')
+    const sent: number = update.sentInputs
+    void [proof.verified, sent]
+  }
+  // @ts-expect-error DOM readiness alone cannot verify an application target.
+  await q.open(0, 'about:blank', { waitUntil: 'dom' })
+  const controls = await q.find(0, { role: 'switch', iname: 'Voices', enabled: true, details: true, wait: 500 })
+  // @ts-expect-error enabled is a boolean
+  await q.find(0, { enabled: 'true' })
   const match: Control | undefined = controls.query?.hits[0]
   const expected: ExpectedUI[] = [
     { role: 'panel', name: 'Review' },

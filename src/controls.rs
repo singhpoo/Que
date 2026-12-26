@@ -74,7 +74,7 @@ pub(super) fn command(w: &[V]) -> Result<Option<V>> {
         ("find", args) => {
             let (args, condition, ms) = match args {
                 [filters @ .., mode, time]
-                    if (mode == "wait" || mode == "gone")
+                    if (mode == "wait" || mode == "gone" || mode == "fresh")
                         && (filters.len() % 2 == 0
                             || filters.last().is_some_and(|s| s == "details")) =>
                 {
@@ -102,11 +102,25 @@ pub(super) fn command(w: &[V]) -> Result<Option<V>> {
                     "name" | "iname" | "role" | "contains" | "label" | "alt" | "title" | "text"
                     | "testid" | "placeholder" => json!(text(&pair[1])),
                     "nth" | "within" if pair[1].is_u64() => pair[1].clone(),
+                    "enabled" if pair[1] == "true" || pair[1] == "false" => {
+                        json!(pair[1] == "true")
+                    }
                     _ => return Err("unknown filter or invalid value".into()),
                 }
             }
             if condition == "gone" && f["nth"].is_number() {
                 return Err("gone checks all matches, omit nth".into());
+            }
+            if condition == "fresh"
+                && (details
+                    || !f["role"].as_str().is_some_and(|r| !r.trim().is_empty())
+                    || f["within"] == 0
+                    || f.as_object()
+                        .unwrap()
+                        .keys()
+                        .any(|k| !matches!(k.as_str(), "role" | "name" | "within")))
+            {
+                return Err("fresh needs role, optional name and optional within".into());
             }
             if details {
                 f["details"] = json!(true);

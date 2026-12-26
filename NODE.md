@@ -64,6 +64,49 @@ For a screen that paints controls first and a status shortly afterwards, try `ne
 
 The default is zero. The maximum is 250 ms. A quiet page can cost the full window. Ordinary clicks, completed batches and failed screen declarations do not incur this wait. See the [interruption policy](NATIVE.md#interruption-policy).
 
+## Ask for a result with the action
+
+Check the worker's current view first. If button 85 starts a search in panel 81, ask for a radio that matches **after** the click. Use references from the active document.
+
+```js
+const result = await q.click(0, 85, {
+  fresh: { within: 81, role: 'radio', timeoutMs: 800 },
+})
+console.log(result.status, result.reason, result.query?.hits)
+console.log(result.sentInputs, result.at?.step, result.remaining)
+```
+
+The match can arrive with `PAUSE new_ui`. Give the agent the changes and the query together. Let it review the new controls before the next input. An old match moved into the panel is excluded. See [fresh waits](CONTROLS.md#wait-for-a-result-of-one-click) for scoping and limits.
+
+For pages with slow decorative assets, opt into an earlier read when the application exposes a reliable readiness signal. Here the application enables the named button only after installing its handlers.
+
+```js
+const screen = await q.open(0, url, {
+  waitUntil: 'dom',
+  ready: { role: 'button', name: 'Check times', timeoutMs: 2000 },
+})
+if (screen.status === 'DONE' && screen.query?.count === 1) {
+  console.log(screen.query.hits[0].id)
+}
+```
+
+`open` waits for load by default. The early path requires an exact role and name. It waits for a visible enabled match, which cannot prove hydration on sites that enable controls too soon. Review interruptions as usual.
+
+### Check a public receipt
+
+When a trusted caller already knows the exact success message for a particular operation, use `changes: true` and request that status in a single authorized click.
+
+```js
+const expected = 'Saved record 7421'
+const sent = await q.click(0, 'Save', {
+  fresh: { role: 'status', name: expected, timeoutMs: 1500 },
+})
+const { verified, check } = await q.verifyReceipt(sent, expected)
+if (!verified) console.log(check?.text ?? sent.text)
+```
+
+The check is read-only. It requires one confirmed click, no pending actions, a fresh unique main-document status and a second full read on the same worker, document and revision. Conflicting statuses, alerts or dialogs disqualify the receipt. Pass the original reply before any other call on that worker. A verification read consumes the candidate. A match confirms visible UI only. Check the backing service separately if the task requires durable storage. The host decides when to finish.
+
 ## Declare a predictable transition
 
 Use an explicit list of changed controls when a click opens a known screen. Include new panels and all interactive controls. This example applies to `examples/order.html`.
@@ -105,13 +148,16 @@ Pass `changes: true` to Que and call `present` for every reply, including `open`
 
 `view.rows` holds the last observed selected view in reading order. `view.ready` indicates whether that view is complete. A partial snapshot, reset, unknown delivery or revision gap clears it. A main-page preview during frame work stays separate. If the host loses a response, discard the helper and inspect the browser before proceeding. A cached row gives no guarantee that an input is safe now. Que still checks the actual target before acting.
 
+Call `view.alternatives()` **on the reply that opens a dialog** to surface the affected table when a cell changes. It returns up to 12 actions by default, with a configurable limit from 1 to 100. A partial view or ambiguous table yields an empty string. Que checks a queued row click again before dispatch. On `state_changed`, review the revised facts before choosing another action.
+
 ## Client reference
 
 | Method | Use |
 | --- | --- |
-| `open(worker, url)` | Navigate and get the initial view |
-| `find(worker, filters)` | Search by `role`, `name`, `iname`, `contains`, `label`, `alt`, `text`, `title`, `testid`, `placeholder`, `within` or `nth`. Add `details`, `wait` or `gone` as needed |
-| `click(worker, target, options?)` | Click a name or reference. `expect` and `wait` describe the next UI. Only numeric targets support `allowRemounts: true` |
+| `open(worker, url, options?)` | Navigate and get the initial view. Use `waitUntil: 'dom'` with `ready` for an earlier usable target |
+| `find(worker, filters)` | Search by `role`, `name`, `iname`, `contains`, `label`, `alt`, `text`, `title`, `testid`, `placeholder`, `enabled`, `within` or `nth`. Add `details`, `wait` or `gone` as needed |
+| `click(worker, target, options?)` | Click a name or reference. Choose `fresh` for a new match or `expect` and `wait` for a known UI transition. Only numeric targets support `allowRemounts: true` |
+| `verifyReceipt(reply, expected)` | Read and confirm an exact public status. Returns `{ verified, check? }` |
 | `fill(worker, target, text)` | Fill an editable control |
 | `set(worker, target, value)` | Set a native range |
 | `key(worker, key, mode?)` | Use `press`, `keydown` or `keyup`. Defaults to `press` |
@@ -123,6 +169,8 @@ Pass `changes: true` to Que and call `present` for every reply, including `open`
 Use the typed methods for data supplied by a page or model. They quote string arguments. Pass only trusted command strings to `run`, `done` and `replan`. Use `JSON.stringify` when inserting a literal string into a batch.
 
 ### Results and errors
+
+- `reply.inputs` counts input attempts. `reply.sentInputs` counts confirmed dispatches in this batch. `reply.dispatched` concerns the stopping step alone.
 
 - `reply.query` is the last parsed `QUERY`. `reply.queries` contains all answers in order. A timed find can pause before any match. Check the status, count and visibility before using a reference.
 - `reply.at` identifies the one-based executing step, command and target when available. Declarations do not count as inputs. `reply.mismatch` describes a failed screen declaration. `reply.changes` is opt-in. See [worker fields](PARALLEL.md#use-json-lines-from-another-language).
