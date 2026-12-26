@@ -59,7 +59,40 @@ If the action opens a new control, review `PAUSE new_ui` even when `QUERY` conta
 
 Use `text ref` to read rendered text from a single row with line breaks and spacing preserved. Parse the JSON object after `QUERY ` and read its `text` field. This is useful for copying a preformatted block. For controls, use `get ref` instead.
 
-`get ref` reports the current row plus `enabled`, `editable`, `visible`, `focused`, checked state where applicable, and `box` with x, y, width and height in viewport CSS pixels. Password values stay masked. A visible row may be outside the viewport or behind an overlay. Actions still hit-test the target. The `find`, `get` and `text` queries can be used while a batch is held.
+`get ref` reports the current row plus `enabled`, `editable`, `visible`, `focused`, checked state where applicable, and `box` with x, y, width and height in viewport CSS pixels. Password values stay masked. A visible row may be outside the viewport or behind an overlay. Actions still hit-test the target. The `find`, `get`, `options` and `text` queries can be used while a batch is held.
+
+### Inspect a native dropdown
+
+If a page shows `8 combobox:Service`, request the choices without a click or keyboard focus.
+
+```text
+options 8
+```
+
+```text
+QUERY {"id":8,"next":null,"options":[{"label":"Basic","selected":true},{"label":"Deluxe"},{"disabled":true,"label":"Express"}]}
+DONE
+```
+
+To choose Deluxe, send `select 8 "Deluxe"` and verify the resulting state. Selection rechecks the current choices. It pauses on missing or ambiguous enabled labels. Use a current reference even when the control's name has stayed the same.
+
+- `options` returns labels in display order for a native single-select. It omits hidden options, hidden groups and internal option values. A named group adds `group`. Absent `selected` and `disabled` flags mean false. Custom menus that expose rendered ARIA options still use `find role option`.
+- Each reply contains at most 20 choices. If `next` is a number, pass it back in `options 8 from 20` using the actual returned number. More results exist when `next` is non-null. Restart from the beginning if the list changes.
+- Use `options 8 contains "del"` for a case-insensitive substring in the label. Repeat that filter on subsequent pages. Labels longer than 240 UTF-16 code units have `clipped` set. Group names are limited to 120. Never select by a clipped prefix.
+
+### Enter dates and times
+
+`fill` and the fields in `form` handle native date and time inputs. Que validates the value against the input type and its constraints before committing it. Invalid dates, step mismatches, and values outside the allowed range pause before that field is edited. Previous form edits remain. Read the resulting field or application receipt before relying on it.
+
+| Input type | Example |
+| --- | --- |
+| `date` | `fill Visit 2027-04-16` |
+| `time` | `fill Departure 08:20` |
+| `month` | `fill Period 2027-04` |
+| `week` | `fill Week 2027-W16` |
+| `datetime-local` | `fill Appointment 2027-04-16T08:20` |
+
+Use `date Visit 2027-04-16` to invoke the separate calendar action on a supported jQuery UI datepicker. Use `fill Visit ""` to clear an optional native date. A new control can still interrupt the next field.
 
 ## Interact
 

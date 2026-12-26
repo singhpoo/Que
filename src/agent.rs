@@ -379,6 +379,7 @@ fn compact(v: &V) -> String {
                 for (k, val) in n.as_object().unwrap() {
                     if matches!(k.as_str(), "id" | "parent" | "role" | "name" | "action")
                         || (k == "value" && val == "")
+                        || (k == "inputType" && val == role)
                     {
                         continue;
                     }
@@ -597,6 +598,7 @@ impl Agent {
                         | "row"
                         | "find"
                         | "get"
+                        | "options"
                         | "text"
                         | "network"
                         | "console"
@@ -797,7 +799,7 @@ impl Agent {
                 .and_then(|_| v.rows.iter().find(|row| row["focus"] == true).cloned());
             let call = match k.as_str() {
                 "find" if s["condition"] == "fresh" => V::Null,
-                "find" | "get" | "text" | "wait" => json!({"op":"query","step":s}),
+                "find" | "get" | "options" | "text" | "wait" => json!({"op":"query","step":s}),
                 "back" | "forward" | "reload" | "url" | "title" | "downloads" => {
                     json!({"op":k,"name":s["name"]})
                 }
@@ -1193,7 +1195,7 @@ pub(super) async fn cli() -> Result<()> {
             }
             "--help" => {
                 println!(
-                    "CHROMIUM_PATH=/path/to/chromium que --agent [--offline] [--strict] [--metrics | --tokens] [--pause-window MS] [--script FILE | --workers N [--changes]]\nOne batch per line. Separate steps with ; or use a multiline script file.\n--workers N (1..16) uses JSON lines with worker, id, batch. Add --changes for ordered row patches. Use reset between independent jobs.\n--metrics counts bytes, rows and time. --tokens adds o200k_base counts (build with --features tokens).\nopen URL [dom] [viewport|outline|brief] | observe | full | text ref | image [ref] | click ref [allow-remounts] | hover ref | fill ref text | type text | press key\npoint x y | move x y | drag x y x2 y2 | wheel x y dx dy | expect [role] name | click ref;expect-ui role name [states] [wait ms]\nform ref text ... | date ref YYYY-MM-DD | choose ref query | set ref number | select ref label | row ref text\nresume | cancel | replan;replacement | accept [text] | dismiss | quit\ntabs | newtab | tab N | closetab | frames [ending suffix] | frame N|main\nclick ref;find [within parent] role ROLE [name NAME] fresh ms\nfind filters [details] [wait ms | gone ms] | get ref | wait condition | down | up | dblclick | rightclick | focus | blur | check | uncheck | selecttext | keydown | keyup\nback | forward | reload | url | title | upload ref filename | downloads [filename] | image x y width height | network | console"
+                    "CHROMIUM_PATH=/path/to/chromium que --agent [--offline] [--strict] [--metrics | --tokens] [--pause-window MS] [--script FILE | --workers N [--changes]]\nOne batch per line. Separate steps with ; or use a multiline script file.\n--workers N (1..16) uses JSON lines with worker, id, batch. Add --changes for ordered row patches. Use reset between independent jobs.\n--metrics counts bytes, rows and time. --tokens adds o200k_base counts (build with --features tokens).\nopen URL [dom] [viewport|outline|brief] | observe | full | text ref | image [ref] | click ref [allow-remounts] | hover ref | fill ref text | type text | press key\npoint x y | move x y | drag x y x2 y2 | wheel x y dx dy | expect [role] name | click ref;expect-ui role name [states] [wait ms]\nform ref text ... | date ref YYYY-MM-DD | choose ref query | set ref number | select ref label | row ref text\nresume | cancel | replan;replacement | accept [text] | dismiss | quit\ntabs | newtab | tab N | closetab | frames [ending suffix] | frame N|main\nclick ref;find [within parent] role ROLE [name NAME] fresh ms\nfind filters [details] [wait ms | gone ms] | get ref | options ref [contains text] [from offset] | wait condition | down | up | dblclick | rightclick | focus | blur | check | uncheck | selecttext | keydown | keyup\nback | forward | reload | url | title | upload ref filename | downloads [filename] | image x y width height | network | console"
                 );
                 return Ok(());
             }

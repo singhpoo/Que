@@ -37,6 +37,15 @@ export async function review(q: Que) {
   ]
   if (match?.enabled) await q.click(0, match.id, { allowRemounts: true, expect: expected })
   const light = await q.find(0, { name: 'Save' })
+  const menu = await q.options(0, 'Service', { contains: 'Plan' })
+  if (menu.status === 'DONE' && menu.query) {
+    const { id, next, options } = menu.query
+    if (next !== null) await q.options(0, id, { contains: 'Plan', from: next })
+    const option = options.find((o) => !o.disabled && !o.clipped && o.label === 'Plan A')
+    if (option) await q.select(0, id, option.label)
+    // @ts-expect-error Discovery returns labels without internal option values.
+    void options[0].value
+  }
   // @ts-expect-error A compact hit has no state.
   void light.query?.hits[0].enabled
   // @ts-expect-error Only numeric references can opt in to this guard.

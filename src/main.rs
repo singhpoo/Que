@@ -949,7 +949,15 @@ impl Tab {
                     "click" | "hover" => 6,
                     _ => 2,
                 };
-                if !matches!(kind, "select" | "date" | "choose" | "set") {
+                // Input.insertText can acknowledge a date/time fill without
+                // changing the field. Route these through native validation,
+                // including the individual fills expanded from a form.
+                let temporal_fill = kind == "fill"
+                    && step["ref"]
+                        .as_u64()
+                        .and_then(|id| self.view.positions.get(&id))
+                        .is_some_and(|&i| self.view.rows[i]["inputType"].is_string());
+                if !temporal_fill && !matches!(kind, "select" | "date" | "choose" | "set") {
                     return self.guarded_input(c, step, delay).await;
                 }
                 if self.frame.is_some() {

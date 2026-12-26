@@ -72,7 +72,8 @@ click 2;fill "First name" "Taylor";click Save;expect status "Saved"
 | `choose ref query` | Fill an autocomplete input and activate an exact or unique prefix match. Requires an associated ARIA list or jQuery UI autocomplete. |
 | `date ref YYYY-MM-DD` | Verify a native date input or select a rendered date from a jQuery UI datepicker. Up to 24 month changes. Widget confirmation accepts ISO or MM/DD/YYYY. |
 | `set ref number` | Set and verify an HTML range input. Custom sliders need individual actions. |
-| `select ref label` | Select one enabled option in an HTML single select. |
+| `options ref [contains text] [from offset]` | Inspect up to 20 labels in a native single-select without opening it. Use the returned `next` offset for more. [Examples](CONTROLS.md#inspect-a-native-dropdown) |
+| `select ref label` | Choose a unique, visible, enabled label in an HTML single-select. |
 | `row table-ref text` | Return one matching row with an exact cell name. Multiple matches interrupt. |
 | `expect [role] name` | Wait up to two seconds for an exact visible match. A new interactive surface interrupts this wait. |
 | `resume`, `cancel` | Continue or drop the held batch. Send separately. |

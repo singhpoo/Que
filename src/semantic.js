@@ -11,6 +11,44 @@ const candidates = () =>
   Array.from(document.querySelectorAll(buttons)).filter(visible)
 const exact = (a, b) =>
   tidy(a).toLocaleLowerCase() === tidy(b).toLocaleLowerCase()
+// A collapsed native option has no page rectangle. Check its own visibility
+// and that of its group, using the same rules for discovery and selection.
+function offered(option, select) {
+  for (let n = option; n && n !== select; n = n.parentElement) {
+    if (n.hidden || n.getAttribute('aria-hidden') === 'true') return false
+    const style = getComputedStyle(n)
+    if (style.display === 'none' || style.visibility !== 'visible' || style.opacity === '0') return false
+  }
+  return true
+}
+const optionLabel = (option) => option.label.replace(/\s+/g, ' ').trim()
+function selectOptions(s) {
+  const e = live.get(s.ref)
+  if (!previous.has(s.ref) || !visible(e)) return { error: 'stale_ref' }
+  if (!e.matches('select:not([multiple])')) return { error: 'unsupported_control' }
+  const list = e.options, filter = s.contains.toLocaleLowerCase()
+  const result = { id: s.ref, options: [], next: null }
+  const locked = disabled(e)
+  for (let i = s.from; i < list.length; i++) {
+    const option = list[i]
+    const label = optionLabel(option)
+    if (filter && !label.toLocaleLowerCase().includes(filter)) continue
+    if (!offered(option, e)) continue
+    if (result.options.length === 20) {
+      result.next = i
+      break
+    }
+    const row = { label: label.slice(0, 240).toWellFormed() }
+    if (label.length > 240) row.clipped = true
+    const parent = option.parentElement
+    if (parent.localName === 'optgroup' && parent.label)
+      row.group = tidy(parent.label).slice(0, 120).toWellFormed()
+    if (option.selected) row.selected = true
+    if (locked || disabled(option)) row.disabled = true
+    result.options.push(row)
+  }
+  return result
+}
 let guard
 function prepare(s) {
   const e = live.get(s.ref)
@@ -24,7 +62,10 @@ function prepare(s) {
     return 'not_editable'
   if (s.kind === 'date' && !e.matches('input[type=date],input.hasDatepicker'))
     return 'unsupported_date'
-  if (s.kind === 'date') {
+  if (s.kind === 'fill' &&
+      (!temporal(e) || previous.get(s.ref)?.inputType !== e.type || e.readOnly))
+    return 'not_editable'
+  if (s.kind === 'date' || (s.kind === 'fill' && e.type === 'date' && s.text !== '')) {
     const parsed = new Date(s.text + 'T00:00:00Z')
     if (
       !/^\d{4}-\d\d-\d\d$/.test(s.text) ||
@@ -34,7 +75,7 @@ function prepare(s) {
       return 'invalid_date'
   }
   guard = new Set(candidates())
-  return e.matches('.hasDatepicker') ? 'calendar' : 'ready'
+  return s.kind === 'date' && e.matches('.hasDatepicker') ? 'calendar' : 'ready'
 }
 async function until(find, ms = 1200) {
   const deadline = performance.now() + ms
@@ -164,8 +205,9 @@ async function semantic(s) {
   let prop = 'value',
     wanted = value
   if (s.kind === 'select' && e.matches('select:not([multiple])')) {
+    const label = value.replace(/\s+/g, ' ').trim().toLocaleLowerCase()
     const options = [...e.options].filter(
-      (o) => !o.matches(':disabled') && !o.hidden && exact(o.label, value),
+      (o) => optionLabel(o).toLocaleLowerCase() === label && offered(o, e) && !disabled(o),
     )
     if (options.length !== 1) return options.length ? 'ambiguous' : 'no_match'
     prop = 'selectedIndex'
@@ -173,6 +215,9 @@ async function semantic(s) {
   } else if (s.kind === 'set' && e.matches('input[type=range]')) {
     if (!value.trim() || !Number.isFinite(+value)) return 'invalid_number'
     wanted = String(+value)
+  } else if (s.kind === 'fill') {
+    if (!temporal(e) || previous.get(s.ref)?.inputType !== e.type || e.readOnly || disabled(e))
+      return 'unsupported_control'
   } else if (s.kind !== 'date' || e.type !== 'date' || e.readOnly)
     return 'unsupported_control'
   const test = e.cloneNode(true)

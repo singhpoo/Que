@@ -14,7 +14,7 @@ This guide maps the public Que `--agent` interface to Playwright 1.64.1 for Java
 | Use coordinates | `point x y`, `move x y`, `drag x y x2 y2`, `wheel x y dx dy` | Viewport CSS pixels. One continuous left drag. Use `down`, `move`, `up` for holds or `drag ref ref` between visible targets. |
 | Edit text | `fill ref text`, `fill ref ""`, `type text`, `press key` | Replace, clear, insert into the focused field, or send a single key. Text insertion does not generate individual key events. Use `press Ctrl+a`, `keydown`, `keyup`, `focus`, `blur` and `selecttext`. |
 | Fill multiple controls | `form ref text ref text` | Runs guarded fills in order. Can stop partway. |
-| Operate widgets | `select ref label`, `choose ref query`, `date ref YYYY-MM-DD`, `set ref number` | One enabled option by label, associated ARIA or jQuery UI autocomplete, native or jQuery UI date, native range. Custom widgets may require individual actions. |
+| Operate widgets | `options ref`, `select ref label`, `choose ref query`, `date ref YYYY-MM-DD`, `set ref number` | Inspect or filter native single-select labels, choose one enabled label, operate an associated ARIA or jQuery UI autocomplete, a native or jQuery UI date, or a native range. `fill` and `form` also support native date, month, week, time and local date-time fields. |
 | Read a table | `row tableRef text` | Requires one matching row with an exact cell name. |
 | Verify an outcome | `expect [role] name` | Visible exact match for up to two seconds. `wait` adds hidden, state, URL, load and timed conditions. No network response wait. |
 | Handle JavaScript dialogs | `accept [text]`, `dismiss` | Dialog type and message appear on interruption. Supports prompts, alerts and confirmations. For a popup use `tabs` and `tab N`. |

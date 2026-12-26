@@ -49,6 +49,24 @@ pub(super) fn command(w: &[V]) -> Result<Option<V>> {
             [r],
         ) => json!({"kind":k,"ref":r}),
         ("drag", [src, dst]) => json!({"kind":k,"ref":src,"to":dst}),
+        ("options", [target, args @ ..]) => {
+            let (filters, from) = match args {
+                [filters @ .., mode, index] if mode == "from" => (
+                    filters,
+                    index
+                        .as_u64()
+                        .filter(|&n| n <= u32::MAX as u64)
+                        .ok_or("invalid option offset")?,
+                ),
+                _ => (args, 0),
+            };
+            let contains = match filters {
+                [] => String::new(),
+                [mode, value] if mode == "contains" => text(value),
+                _ => return Err("use options ref [contains text] [from offset]".into()),
+            };
+            json!({"kind":k,"ref":target,"contains":contains,"from":from})
+        }
         ("down" | "up", [x, y] | [x, y, _]) => {
             let parse = |v: &V| {
                 text(v)

@@ -49,6 +49,19 @@ class RemoteFrames(unittest.IsolatedAsyncioTestCase):
             button,input{margin:5px} .cover{position:fixed;inset:0;background:orange;z-index:9}
             </style>"""
         base=f'/{case}/{w}/'
+        if case == 'schedule':
+            if page == 'shell':
+                return style + f'<iframe name="schedule" src="{self.remote+base}editor"></iframe>'
+            return style + f"""<div id=host></div><script>
+              const root=host.attachShadow({{mode:'open'}})
+              root.innerHTML=`<label for=s>Service</label><select id=s>
+                  <option>Select</option><option value="42">Visit {w}</option>
+                </select><input type=date aria-label=When><output>Draft</output>`
+              root.addEventListener('change',()=>{{
+                root.querySelector('output').textContent='Booking {w} '+
+                    root.querySelector('select').value+' '+root.querySelector('input').value
+              }})
+              </script>"""
         if case == 'swap':
             if page == 'shell':
                 return style + f"""<button onclick="editor.src='{base}local'">Local</button>
@@ -97,6 +110,25 @@ class RemoteFrames(unittest.IsolatedAsyncioTestCase):
         state=await b.run(w,'frame '+str(frames[0]['frame']))
         self.assertIn('textbox:Policy',state['text'])
         return frames[0]['frame']
+
+    async def test_option_discovery_and_native_dates_in_separate_remote_shadow_roots(self):
+        async with AsyncBrowser(2, strict=True) as b:
+            async def work(w):
+                await b.run(w, f'open {self.main}/schedule/{w}/shell')
+                await b.run(w, 'frames')
+                await b.run(w, 'frame 1')
+                reply = await b.run(w, 'options Service contains Visit')
+                self.assertEqual(reply['sentInputs'], 0)
+                line = next(s for s in reply['text'].splitlines() if s.startswith('QUERY '))
+                choices = json.loads(line[6:])
+                self.assertEqual(choices['options'], [{'label': f'Visit {w}'}])
+                label = json.dumps(choices['options'][0]['label'])
+                date = f'2027-04-1{w}'
+                saved = await b.run(w, f'select {choices["id"]} {label};fill When {date}')
+                self.assertEqual(saved['status'], 'DONE', saved)
+                self.assertEqual(saved['sentInputs'], 2)
+                self.assertIn(f'status:Booking {w} 42 {date}', saved['text'])
+            await asyncio.gather(work(0), work(1))
 
     async def test_four_workers_nested_and_scaled_cross_site_receipts(self):
         async with AsyncBrowser(4,strict=True) as b:

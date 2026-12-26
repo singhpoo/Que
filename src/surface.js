@@ -180,21 +180,29 @@
       if (cur.closest('[inert],[aria-disabled=true]')) return true
     return false
   }
-  function switchCaption(e) {
-    if (!e.querySelector('[aria-hidden=true]')) return e.innerText
-    // Rendered indicator text such as "ON" is often decorative. innerText
-    // alone includes aria-hidden spans even when they do not name the switch.
+  function temporal(e) {
+    return e.localName === 'input' && /^(date|time|month|week|datetime-local)$/.test(e.type)
+  }
+  function captionText(e, skip) {
+    if (!skip && !e.querySelector('[aria-hidden=true]')) return e.innerText
+    // A switch can contain a decorative ON/OFF marker. A wrapping label's
+    // innerText can include every option, even those in a hidden group.
     const parts = []
     function collect(node) {
       for (const child of node.childNodes) {
         if (child.nodeType === 3) parts.push(child.data)
-        else if (child.nodeType === 1 && !child.matches('[aria-hidden=true],script,style') &&
+        else if (child !== skip && child.nodeType === 1 && !child.matches('[aria-hidden=true],script,style') &&
                  getComputedStyle(child).display !== 'none' &&
                  getComputedStyle(child).visibility !== 'hidden') collect(child)
       }
     }
     collect(e)
     return parts.join(' ')
+  }
+  function labelText(label, control) {
+    if (control?.localName === 'select' && label?.contains(control))
+      return captionText(label, control)
+    return label?.innerText
   }
   function read(force) {
     // Keep the next strip of content too. Infinite lists commonly append a
@@ -262,14 +270,14 @@
         ?.split(/\s+/)
         .map((k) => {
           labelIds.add(k)
-          return e.getRootNode().getElementById?.(k)?.innerText
+          return labelText(e.getRootNode().getElementById?.(k), e)
         })
         .join(' ')
-      const caption = leaf && r === 'switch' ? switchCaption(e) : undefined
+      const caption = leaf && r === 'switch' ? captionText(e) : undefined
       let text = tidy(
         e.getAttribute('aria-label') ||
           named ||
-          e.labels?.[0]?.innerText ||
+          labelText(e.labels?.[0], e) ||
           e.alt ||
           (r === 'button' && e.localName === 'input' ? e.value : '') ||
           (leaf ? caption ?? e.innerText : direct) ||
@@ -282,7 +290,7 @@
       if (
         e.localName === 'label' &&
         e.control &&
-        tidy(e.innerText) === text &&
+        tidy(labelText(e, e.control)) === text &&
         !e.control.hasAttribute('aria-label')
       )
         text = ''
@@ -322,6 +330,7 @@
         if (e === active && e !== document.body) n.focus = true
         if (n.action ? disabled(e) : e.matches(':disabled,[aria-disabled=true]')) n.disabled = true
         if (e.readOnly) n.readonly = true
+        if (temporal(e)) n.inputType = e.type
         if (e.type === 'password') n.masked = true
         else if (
           ['textbox', 'searchbox', 'combobox', 'slider', 'spinbutton', 'date'].includes(r)
@@ -353,7 +362,10 @@
       if (e.matches('input,textarea,select') || e.scrollTop)
         controls.set(e, state(e))
       if (e.shadowRoot) watch(e.shadowRoot)
-      if (!leaf && !calendar)
+      // Native popup options have no page hit boxes. Read them on demand.
+      const popup = e.localName === 'select' && !e.multiple && e.size <= 1 &&
+        style.appearance !== 'base-select'
+      if (!leaf && !calendar && !popup)
         for (const c of (e.shadowRoot || e).children) visit(c, parent, all)
       if (rows.length > 4096) throw tooLarge
       // Bound duplication for deeply nested trees.
@@ -403,7 +415,7 @@
       return { error: 'disabled' }
     if (
       kind === 'fill' &&
-      (e.readOnly || !e.matches('input,textarea,[contenteditable=true]'))
+      (e.readOnly || temporal(e) || !e.matches('input,textarea,[contenteditable=true]'))
     )
       return { error: 'not_editable' }
     if (kind !== 'rect' && kind !== 'verify' && kind !== 'recheck')
@@ -557,7 +569,7 @@
       if (q.alt != null && e.getAttribute('alt') !== q.alt) continue
       if (q.label != null && e.getAttribute('aria-label') !== q.label &&
           !(e.hasAttribute('aria-labelledby') && n.name === q.label) &&
-          !Array.from(e.labels || []).some(l => tidy(l.innerText) === q.label)) continue
+          !Array.from(e.labels || []).some(l => tidy(labelText(l, e)) === q.label)) continue
       // Match the innermost indexed text. A panel with a single button
       // should not produce an additional hit for that button's caption.
       if (q.text != null && (tidy(e.innerText) !== q.text ||
@@ -570,6 +582,7 @@
     return {count, hits}
   }
   function query(s) {
+    if (s.kind === 'options') return selectOptions(s)
     if (s.kind === 'find') {
       const answer = find(s.filters)
       if (s.condition === 'gone' && windowed && answer.count === 0)

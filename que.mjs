@@ -304,6 +304,21 @@ export class Que {
     return this.run(worker, 'fill ' + reference(target) + ' ' + quote(value))
   }
 
+  /** Inspect a page of native single-select choices without opening the menu. */
+  async options(worker, target, { contains, from = 0, ...extra } = {}) {
+    if (Object.keys(extra).length) throw new TypeError('Unknown options filter')
+    if (!Number.isInteger(from) || from < 0 || from > 0xffffffff)
+      throw new RangeError('Invalid option offset')
+    const terms = ['options', reference(target)]
+    if (contains !== undefined) terms.push('contains', quote(contains))
+    if (from) terms.push('from', String(from))
+    return this.run(worker, terms.join(' '))
+  }
+
+  async select(worker, target, label) {
+    return this.run(worker, 'select ' + reference(target) + ' ' + quote(label))
+  }
+
   async set(worker, target, value) {
     if (typeof value !== 'string' && !Number.isFinite(value))
       throw new TypeError('Expected a value')

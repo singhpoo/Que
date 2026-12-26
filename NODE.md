@@ -36,6 +36,24 @@ await withQue({ offline: true, metrics: true }, async q => {
 
 The first argument is a zero-based worker. Use `workers: 1` through `workers: 16`. Each worker starts an isolated context on its first call. Different workers can run concurrently with `Promise.all`. Await each reply before sending another command to that worker. A second overlapping call fails locally. Use `await q.done(worker, 'reset')` between unrelated tasks after resolving any pause.
 
+## Discover a native dropdown choice
+
+Read the labels before choosing one. The query leaves focus and selection alone. For a native single-select named Service, the following helper checks for exactly one available match.
+
+```js
+async function chooseService(q, worker, label) {
+  const menu = await q.options(worker, 'Service', { contains: label })
+  if (menu.status !== 'DONE' || !menu.query) return menu
+  const { id, next, options } = menu.query
+  const matches = options.filter(o => !o.disabled && !o.clipped && o.label === label)
+  if (next !== null || matches.length !== 1) throw Error('Review available services')
+  if (matches[0].selected) return menu
+  return q.select(worker, id, matches[0].label)
+}
+```
+
+Use `q.options(worker, id, { contains: label, from: next })` to continue a long list. Each reply includes at most 20 choices. See the [native controls guide](CONTROLS.md#inspect-a-native-dropdown) for visibility rules and the option fields.
+
 ## Decide what happens next
 
 `run(worker, batch)` resolves on `DONE` or `PAUSE`. With `changes: true`, the host gets ordered patches as well as compact model-facing text. For a review step on the [example order](examples/order.html), use
@@ -158,7 +176,9 @@ Call `view.alternatives()` **on the reply that opens a dialog** to surface the a
 | `find(worker, filters)` | Search by `role`, `name`, `iname`, `contains`, `label`, `alt`, `text`, `title`, `testid`, `placeholder`, `enabled`, `within` or `nth`. Add `details`, `wait` or `gone` as needed |
 | `click(worker, target, options?)` | Click a name or reference. Choose `fresh` for a new match or `expect` and `wait` for a known UI transition. Only numeric targets support `allowRemounts: true` |
 | `verifyReceipt(reply, expected)` | Read and confirm an exact public status. Returns `{ verified, check? }` |
-| `fill(worker, target, text)` | Fill an editable control |
+| `fill(worker, target, text)` | Fill an editable control, including [native dates and times](CONTROLS.md#enter-dates-and-times) |
+| `options(worker, target, filter?)` | Inspect single-select labels. Optional filters are `contains` and `from` |
+| `select(worker, target, label)` | Select a unique enabled native choice by label |
 | `set(worker, target, value)` | Set a native range |
 | `key(worker, key, mode?)` | Use `press`, `keydown` or `keyup`. Defaults to `press` |
 | `run(worker, batch)` | Send any [native commands](NATIVE.md#send-commands-from-any-language) |

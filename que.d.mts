@@ -23,6 +23,7 @@ export interface Row extends Hit {
   focus?: boolean
   masked?: boolean
   readonly?: boolean
+  inputType?: 'date' | 'time' | 'month' | 'week' | 'datetime-local'
   expanded?: string
   invalid?: string
   valuenow?: string
@@ -61,6 +62,20 @@ export interface Control extends Row {
 export interface Matches<T extends Hit = Hit> {
   count: number
   hits: T[]
+}
+
+export interface SelectOption {
+  label: string
+  group?: string
+  selected?: true
+  disabled?: true
+  clipped?: true
+}
+
+export interface SelectChoices {
+  id: number
+  options: SelectOption[]
+  next: number | null
 }
 
 export interface FindOptions {
@@ -117,7 +132,7 @@ export interface Metrics {
   observationTokens?: number
 }
 
-export type Query = Matches | Control | { text: string }
+export type Query = Matches | Control | SelectChoices | { text: string }
 
 interface Packet {
   worker: number
@@ -168,6 +183,11 @@ export class Que {
   ): Promise<Reply>
   click(worker: number, target: number, options?: ClickOptions): Promise<Reply>
   fill(worker: number, target: number | string, value: string): Promise<Reply>
+  options(worker: number, target: number | string, filter?: {
+    contains?: string
+    from?: number
+  }): Promise<Reply<SelectChoices>>
+  select(worker: number, target: number | string, label: string): Promise<Reply>
   set(worker: number, target: number | string, value: number | string): Promise<Reply>
   key(worker: number, key: string, command?: 'press' | 'keydown' | 'keyup'): Promise<Reply>
   find(worker: number, filters: FindOptions & { details: true }): Promise<Reply<Matches<Control>>>
