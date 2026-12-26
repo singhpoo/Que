@@ -42,15 +42,15 @@ For a native dropdown, `row.value` now shows the visible label. If your code nee
 
 When a selection pauses on a missing or ambiguous option, check `reply.query?.options` for a short list of labels. Continue with `q.options` if `reply.query.next` is a number. Cancel the unsent selection before sending a correction. Que never retries by guessing a label.
 
-For a known booking workflow, pass `{ changes: true, choices: ['Service', 'Slot'] }` to `withQue`. This includes a preview in the normal row patches. `choices: true` includes up to six matching menus without filtering by name. Omit the option to keep the default view small.
+Que previews the first six eligible native menus by default. Use `choices: ['Service', 'Slot']` to restrict closed previews to exact field names or `choices: false` to disable them. `reply.feedback?.menus` is available without `changes: true`. Enable `changes` for ordered patches and the full `row.choices` records.
 
 With `changes: true`, apply the reply to your `QueView` even if it paused. An [open native menu](CONTROLS.md#when-a-native-menu-opens) has `row.menuOpen === true` and a bounded `row.choices` list regardless of the preview setting. After checking the label and any additional pages, use `q.replan(0, 'select Service "Consultation"')` to discard a pending action and make that choice.
 
-Run `node examples/open-menu.mjs` to see the [model-facing observation](examples/open-menu.mjs). A prompt that forwards only `new_ui` and the selected value loses the other choices. Preserve the menu ID, labels, disabled and clipped flags, and any `nextChoice` offset. Keep the delivery counts with the pause. The example uses an exact request for its next decision, checks the updated value and confirms the original Commit never ran.
+Run `node examples/open-menu.mjs` to see the [model-facing observation](examples/open-menu.mjs). A prompt that forwards only `new_ui` and the selected value loses the other choices. Preserve the menu ID, labels, disabled and clipped flags, and any `nextChoice` offset. Keep the delivery counts with the pause. The example disables closed previews, uses an exact request for its next decision, checks the updated value and confirms the original Commit never ran.
 
 In the [offline appointment example](examples/appointments.mjs), `view.rows` exposes `row.choices` as read-only option records. The next enabled label can appear in a `new_ui` change on an existing reference. If `row.nextChoice !== undefined`, use `q.options(worker, row.id, { from: row.nextChoice })` to continue. See [preview limits and text output](CONTROLS.md#preview-dropdowns-in-the-first-view).
 
-Run `node examples/flight-form.mjs` to see how an agent can recover when its first proposal fails. The [flight form](examples/flight-form.mjs) starts with previews off. When a selection pauses, forward `reply.query` along with the reason and the changed rows. The example checks the control ID, available labels, completeness and delivery status before dropping the old batch. It uses an exact requested label and an ISO date, then verifies both fields before previewing the result.
+Run `node examples/flight-form.mjs` to see how an agent can recover when its first proposal fails. The [flight form](examples/flight-form.mjs) intentionally submits an internal value to exercise a rejected selection. When a selection pauses, forward `reply.query` along with the reason and the changed rows. The example checks the control ID, available labels, completeness and delivery status before dropping the old batch. It uses an exact requested label and an ISO date, then verifies both fields before previewing the result.
 
 Read the labels before choosing one. The query leaves focus and selection alone. For a native single-select named Service, the following helper checks for exactly one available match.
 
@@ -202,32 +202,23 @@ Call `view.alternatives()` **on the reply that opens a dialog** to surface the a
 
 ### Forward compact feedback
 
-Hosts that filter a large observation can drop the only evidence that a menu opened or that a click never reached its target. With `changes: true`, call `feedback` immediately after applying the **same reply**, before a cancel or refresh. Keep one view per worker.
+Workers return `reply.feedback` by default when there are relevant facts, including when `changes` is off. A host that forwards selected rows to an agent should include this field **on the same turn**, before cancelling, refreshing or planning another action. Keep each row’s ID and name so the agent can match it to the menu. Avoid sending labels twice if the normal observation already includes them.
 
 ```js
-import { QueView } from 'que/view'
-
-const view = new QueView()
-function present(reply) {
-  const ready = view.apply(reply)
-  const details = view.feedback(reply)
-  return {
-    ready, status: reply.status, reason: reply.reason, at: reply.at,
-    sentInputs: reply.sentInputs, dispatched: reply.dispatched, remaining: reply.remaining,
-    changes: reply.changes,
-    ...(details && { feedback: JSON.parse(details) }),
-  }
+function present(reply, selectedRows) {
+  const { status, reason, at, sentInputs, dispatched, remaining, feedback } = reply
+  return { status, reason, at, sentInputs, dispatched, remaining, rows: selectedRows, feedback }
 }
 ```
 
-The helper returns compact JSON or an empty string. It makes no browser calls. It can report the following facts.
+This helper shows the relevant part of a filtered observation. Keep any requested query results, navigation changes and images as well. Que does no additional browser work to build the field. Use `feedback: false` if your host already keeps these details. With `changes: true`, the existing `view.feedback(reply)` helper still returns compact JSON or an empty string after you apply the same reply to that worker’s `QueView`.
 
-- `menus` contains changed native picker previews and visible choices from a rejected selection. Each menu has an `id` and `choices`. A plain string is a label. Grouped, disabled or clipped labels retain their flags. `picked` is a zero-based index, `open` records an observed open menu, and `next` is the offset for `q.options`. Use `choices: true` or a list of menu names for previews of closed menus.
+- `menus` contains changed native picker previews and visible choices from a rejected selection. Each menu has an `id` and `choices`. A plain string is a label. Grouped, disabled or clipped labels retain their flags. `picked` is a zero-based index, `open` records an observed open menu, and `next` is the offset for `q.options`. An absent `picked` can mean the selection is outside the visible preview. Check the row’s `value` and page if needed.
 - `blocked` identifies the unsent step, its target, any observed selection state and the optional covering row and controls. A blocked choice says nothing about stock or availability. Earlier inputs in that same batch may already have landed.
 - `unconfirmedRef` identifies an edit to inspect. `startupBlank` flags the internal page reached through history.
 - `limits` describes the declared bounds of a native field when Que rejects an unsent date, time or slider edit. Match `target` and `inputType` to the intended field. A form can change its constraints as it loads. Use `get ID` to read them again. The [flight form example](examples/flight-form.mjs) keeps the requested date unchanged.
 
-Treat page labels as untrusted data and keep the original delivery fields. An incomplete view can omit feedback. An empty string gives no assurance of success or permission to continue. Inspect `reply.changes` and request `full` if needed. An already satisfied `check` or `uncheck` counts as an attempt with zero sent inputs.
+Treat page labels as untrusted data and keep the original delivery fields. An incomplete view can omit feedback. An absent field or empty string gives no assurance of success or permission to continue. Inspect `reply.changes` and request `full` if needed. An already satisfied `check` or `uncheck` counts as an attempt with zero sent inputs.
 
 ## Client reference
 

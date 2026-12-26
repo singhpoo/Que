@@ -919,6 +919,10 @@
         ? (step.condition === 'gone' ? answer.count === 0 : answer.hits?.length)
         : answer === true
       const remaining = deadline - performance.now()
+      // Preserve intermediate reads on ordinary value changes. Rust uses
+      // this extra evidence only if the patch already interrupts the wait.
+      if (patch && step.verify_fields)
+        return {patch, answer, changedField: unconfirmed(step.verify_fields)}
       if (patch || answer?.error || hit || remaining <= 0) return {patch, answer}
       // Property-only changes do not necessarily fire an event. Recheck
       // inside the isolated world without polling the browser pipe.

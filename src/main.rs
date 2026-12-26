@@ -64,18 +64,51 @@ struct View {
     folded: HashSet<u64>,
     viewport: bool,
 }
-fn reveals_ui(n: &V, old: Option<&V>) -> bool {
-    actionable(n)
-        && old.is_none_or(|prev| {
-            prev["role"] != n["role"]
-                || (n["action"] == true && prev["action"] != true)
-                || prev["name"] != n["name"]
-                || prev["text"] != n["text"]
-                || prev["parent"] != n["parent"]
-                || (prev["disabled"] == true && n["disabled"] != true)
-                || (n["menuOpen"] == true && prev["menuOpen"] != true)
-                || reveals_choices(n, prev)
-        })
+// A preview can surface the same edit failure twice. Prioritize a failed
+// selection only if that menu's labels were the *sole* newly offered UI.
+#[derive(Default)]
+enum NewUi {
+    #[default]
+    None,
+    Menu(u64),
+    Other,
+}
+impl NewUi {
+    fn observe(&mut self, n: &V, old: Option<&V>) {
+        if matches!(self, Self::Other) || !actionable(n) {
+            return;
+        }
+        let Some(prev) = old else {
+            *self = Self::Other;
+            return;
+        };
+        if prev["role"] != n["role"]
+            || (n["action"] == true && prev["action"] != true)
+            || prev["name"] != n["name"]
+            || prev["text"] != n["text"]
+            || prev["parent"] != n["parent"]
+            || (prev["disabled"] == true && n["disabled"] != true)
+            || (n["menuOpen"] == true && prev["menuOpen"] != true)
+        {
+            *self = Self::Other;
+        } else if reveals_choices(n, prev) {
+            *self = if matches!(self, Self::None) {
+                Self::Menu(id(n))
+            } else {
+                Self::Other
+            };
+        }
+    }
+    fn pause(&self, out: &mut V) -> bool {
+        if matches!(self, Self::None) {
+            return false;
+        }
+        out["reason"] = json!("new_ui");
+        if let Self::Menu(reference) = self {
+            out["menu_change"] = json!(reference);
+        }
+        true
+    }
 }
 
 // A dependent dropdown may offer new actions without replacing the
@@ -146,7 +179,7 @@ impl View {
     // the changed rows for the caller. Structural updates still use update().
     fn patch(&mut self, changes: Vec<V>) -> Result<V> {
         let mut previous = None;
-        let mut ui = false;
+        let mut ui = NewUi::default();
         for row in &changes {
             let index = self
                 .positions
@@ -157,7 +190,7 @@ impl View {
                 return Err("unordered patch".into());
             }
             previous = Some(index);
-            ui |= reveals_ui(row, Some(&self.rows[index]));
+            ui.observe(row, Some(&self.rows[index]));
         }
         let from = self.rev;
         self.rev += u64::from(!changes.is_empty());
@@ -172,9 +205,7 @@ impl View {
             }
             out["upsert"] = V::Array(changes);
         }
-        if ui {
-            out["reason"] = json!("new_ui");
-        }
+        ui.pause(&mut out);
         Ok(out)
     }
     fn snapshot(&mut self, mode: ReadMode, out: &mut V) {
@@ -215,7 +246,13 @@ impl View {
             .filter(|i| !ids.contains(i))
             .collect();
         let mut changed: Vec<_> = rows.iter().filter(|r| old(id(r)) != Some(*r)).collect();
-        let new_ui = changed.iter().any(|n| reveals_ui(n, old(id(n))));
+        let mut ui = NewUi::default();
+        for n in &changed {
+            ui.observe(n, old(id(n)));
+            if matches!(ui, NewUi::Other) {
+                break;
+            }
+        }
         let order: Vec<_> = self
             .rows
             .iter()
@@ -239,18 +276,15 @@ impl View {
         }
         let snapshot = full || !self.initialized || expand;
         if snapshot {
-            if expand && !full && new_ui {
-                out["reason"] = json!("new_ui")
+            if expand && !full {
+                ui.pause(&mut out);
             }
         } else if new_doc {
             out["refresh"] = json!("document");
             out["reason"] = json!("navigation");
         } else {
-            if new_ui {
-                out["reason"] = json!("new_ui");
-                if !removed.is_empty() && self.same_buttons(&rows) {
-                    out["same_buttons"] = json!(true);
-                }
+            if ui.pause(&mut out) && !removed.is_empty() && self.same_buttons(&rows) {
+                out["same_buttons"] = json!(true);
             }
             // ARIA modals often hide the entire page and restore it on
             // dismissal. Never repeat omitted background rows that return
@@ -505,9 +539,20 @@ impl Tab {
                     query.unwrap().checkpoint(&self.view, &packet);
                     let mut out =
                         self.apply(cdp, packet["patch"].take(), ReadMode::Changes, false)?;
+                    if out["reason"] == "new_ui"
+                        && packet["changedField"].is_u64()
+                        && out["menu_change"] == packet["changedField"]
+                    {
+                        packet["failed"] = packet["changedField"].take();
+                    }
                     if packet["failed"].is_u64() {
                         out["unconfirmed"] = packet["failed"].take();
-                        if out["reason"].is_null() {
+                        // A changed selection can also reveal a new label in
+                        // the preview. Keep the edit failure non-resumable.
+                        if out["reason"].is_null()
+                            || (out["reason"] == "new_ui"
+                                && out["menu_change"] == out["unconfirmed"])
+                        {
                             out["reason"] = json!("value_unconfirmed");
                         }
                     }
@@ -1088,6 +1133,9 @@ impl Tab {
                 if let Some(reference) = q["aim"].as_u64() {
                     return self.observe_click(c, reference, &V::Null).await;
                 }
+                if q["verify_fields"].is_array() {
+                    return self.observe_fields(c, 0, &q["verify_fields"]).await;
+                }
                 let wait = q["wait"].as_u64().unwrap_or(0).min(100) as u32;
                 self.observe_scope(
                     c,
@@ -1255,7 +1303,12 @@ impl Tab {
                 if issue == "value_unconfirmed" || (native_edit && issue == "new_ui") {
                     out["unconfirmed"] = step["ref"].clone();
                 }
-                if issue.is_string() && out["reason"].is_null() {
+                if issue.is_string()
+                    && (out["reason"].is_null()
+                        || (issue == "value_unconfirmed"
+                            && out["reason"] == "new_ui"
+                            && out["menu_change"] == step["ref"]))
+                {
                     out["reason"] = issue
                 }
                 if !sent && limits.is_object() && out["reason"] == "value_out_of_range" {

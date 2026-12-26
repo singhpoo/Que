@@ -115,7 +115,8 @@ export class Que {
     strict = false,
     changes = false,
     compactTables = false,
-    choices = false,
+    choices,
+    feedback = true,
     pauseWindowMs = 0,
     metrics = false,
     stderr = 'ignore',
@@ -124,7 +125,8 @@ export class Que {
       throw new RangeError('Expected 1–16 workers')
     if (!chromium) throw new TypeError('Set CHROMIUM_PATH or pass chromium')
     if (typeof compactTables !== 'boolean') throw new TypeError('Expected compactTables to be a boolean')
-    if (typeof choices !== 'boolean' && (!Array.isArray(choices) || !choices.length ||
+    if (typeof feedback !== 'boolean') throw new TypeError('Expected feedback to be a boolean')
+    if (choices !== undefined && typeof choices !== 'boolean' && (!Array.isArray(choices) || !choices.length ||
         choices.length > 6 || Array.from(choices).some(name =>
           typeof name !== 'string' || !name.trim() || name.includes('\0') || name.length > 1200)))
       throw new TypeError('Expected choices to be a boolean or 1–6 dropdown names')
@@ -141,6 +143,8 @@ export class Que {
     if (changes) args.push('--changes')
     if (compactTables) args.push('--compact-tables')
     if (choices === true) args.push('--choices')
+    if (choices === false) args.push('--no-choices')
+    if (!feedback) args.push('--no-feedback')
     if (Array.isArray(choices)) for (const name of choices) args.push('--choices-for', name)
     if (pauseWindowMs) args.push('--pause-window', String(pauseWindowMs))
     if (metrics) args.push(metrics === 'tokens' ? '--tokens' : '--metrics')

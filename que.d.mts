@@ -7,8 +7,10 @@ export interface Options {
   changes?: boolean
   /** Group plain table cells in full text views. Structured changes keep the original rows. */
   compactTables?: boolean
-  /** Preview closed dropdowns. Opening a native menu can reveal its choices in any mode. */
+  /** Preview up to six eligible native dropdowns by default. False hides closed previews. */
   choices?: boolean | readonly string[]
+  /** Return compact structured feedback when available. Default true, independent of changes. */
+  feedback?: boolean
   pauseWindowMs?: number
   metrics?: boolean | 'tokens'
   stderr?: 'inherit' | 'ignore'
@@ -124,6 +126,27 @@ export interface Blocker extends CoveringRow {
   controls: CoveringRow[]
 }
 
+export interface Feedback {
+  menus?: Array<{
+    id: number
+    choices: Array<string | Pick<SelectOption, 'label' | 'group' | 'disabled' | 'clipped'>>
+    picked?: number
+    open?: true
+    next?: number
+  }>
+  blocked?: {
+    step: number
+    command: string
+    target?: number | string
+    dispatched: false
+    observed?: Pick<Row, 'name' | 'checked' | 'pressed' | 'selected' | 'disabled'>
+    blocker?: Blocker
+  }
+  startupBlank?: true
+  unconfirmedRef?: number
+  limits?: FieldLimits & { target: number; inputType: NonNullable<Row['inputType']> | 'range' | 'number' }
+}
+
 export interface FindOptions {
   role?: string
   enabled?: boolean
@@ -210,6 +233,8 @@ export interface Reply<T = Query> extends Packet {
   queries: T[]
   query?: T
   blocker?: Blocker
+  /** Already-observed facts on this reply, omitted when empty. */
+  feedback?: Feedback
   /** Bounds at the rejected native edit. A later read may have different bounds. */
   limits?: FieldLimits & { target: number; inputType: NonNullable<Row['inputType']> | 'range' | 'number' }
   unconfirmedRef?: number

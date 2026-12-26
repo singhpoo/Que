@@ -29,7 +29,9 @@ printf 'resume\n' | bin/que --agent --offline --script examples/edit.agent
 
 ## How Que observes changes
 
-Use `--choices-for Service --choices-for Slot` to add [bounded native dropdown labels](CONTROLS.md#preview-dropdowns-in-the-first-view) to regular observations. `--choices` previews up to six eligible menus without a name filter. Closed previews are off by default. A [native picker opening](CONTROLS.md#when-a-native-menu-opens) can still cause `PAUSE new_ui` and return a `menuOpen` row with choices.
+Use `--choices-for Service --choices-for Slot` to restrict [bounded native dropdown labels](CONTROLS.md#preview-dropdowns-in-the-first-view) to those two fields. By default Que previews up to six eligible menus without a name filter. Use `--no-choices` to hide closed previews. A [native picker opening](CONTROLS.md#when-a-native-menu-opens) can still cause `PAUSE new_ui` and return a `menuOpen` row with choices.
+
+In `--workers` mode, Que includes [compact feedback](NODE.md#forward-compact-feedback) in JSON when available. This works with or without `--changes`. Use `--no-feedback` to omit that field. The text transcript keeps its usual safety information, including `BLOCKER` and `UNCONFIRMED` when available.
 
 A persistent index inside Chromium listens for DOM mutations and focus, input, scroll, resize and style transition events. It caches subtrees, checks live form properties, and returns changed rows and any necessary order changes to Rust. An explicit full request, a context replacement or the first read more than two seconds after a scan forces reconciliation. Large edits can still cause a full walk. New main documents get a fresh isolated world.
 

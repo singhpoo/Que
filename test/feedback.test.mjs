@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { withQue } from 'que'
+import { Que, withQue } from 'que'
 import { QueView } from 'que/view'
 
 const config = { offline: true, changes: true }
@@ -13,11 +13,81 @@ const schedule = page(`<select aria-label=Service>
   <button>Send</button><input type=password value=private>`)
 function apply(view, reply) {
   view.apply(reply)
+  // Compare the native worker with the original host implementation.
+  const { feedback, ...raw } = reply
+  const expected = view.feedback(raw)
+  assert.deepEqual(feedback, expected ? JSON.parse(expected) : undefined)
   return view.feedback(reply)
 }
 
-test('a closed picker stays quiet until opened or a label fails', async () => {
+test('a plain worker returns current choices and blocked-click facts without row patches', async () => {
+  assert.throws(() => new Que({ offline: true, feedback: 0 }), TypeError)
+  await withQue({ offline: true }, async q => {
+    const initial = await q.open(0, schedule)
+    assert.equal(initial.changes, undefined)
+    assert.equal(initial.sentInputs, 0)
+    const [menu] = initial.feedback.menus
+    assert.deepEqual(menu.choices, [
+      'Choose', 'Consultation', { label:'Review', disabled:true, group:'Closed' }, 'Other;click Send "now"',
+    ])
+    assert.doesNotMatch(JSON.stringify(initial), /token|Secret|Hidden|private/)
+    assert.equal((await q.done(0, 'observe')).feedback, undefined)
+    const selection = await q.select(0, menu.id, menu.choices[1])
+    assert.equal(selection.sentInputs, 1)
+    assert.deepEqual(selection.feedback.menus, [{ ...menu, picked: 1 }])
+    const another = await q.open(0, page(`<button aria-pressed=false>Large</button>
+      <aside aria-label="Basket" style="position:fixed;inset:0;background:white">
+        <button>Close</button></aside>`))
+    assert.equal(another.feedback, undefined)
+    const blocked = await q.run(0, 'click Large;click Close')
+    assert.equal(blocked.reason, 'occluded')
+    assert.equal(blocked.sentInputs, 0)
+    assert.equal(blocked.remaining, 2)
+    assert.equal(blocked.feedback.menus, undefined)
+    assert.equal(blocked.feedback.blocked.observed.pressed, 'false')
+    assert.equal(blocked.feedback.blocked.blocker.name, 'Basket')
+    assert.equal(blocked.feedback.blocked.dispatched, false)
+    assert.equal((await q.done(0, 'cancel')).feedback, undefined)
+  })
+})
+
+test('the feedback switch leaves the transcript, safety checks and legacy view available', async () => {
+  await withQue({ ...config, feedback: false }, async q => {
+    const view = new QueView()
+    const initial = await q.open(0, schedule)
+    assert.equal(initial.feedback, undefined)
+    assert.match(initial.text, /choices=\[/)
+    assert(view.apply(initial))
+    assert.equal(JSON.parse(view.feedback(initial)).menus[0].choices[1], 'Consultation')
+    const held = await q.run(0, 'click Service;click Send')
+    assert.equal(held.feedback, undefined)
+    assert.equal(held.reason, 'new_ui')
+    assert.equal(held.remaining, 1)
+    assert.equal(held.sentInputs, 1)
+    await q.done(0, 'cancel')
+  })
+})
+
+test('feedback follows only the final selected document and ignores obsolete menus', async () => {
   await withQue(config, async q => {
+    const view = new QueView()
+    const transient = page(`<select id=m aria-label=Service><option>Old</option></select>
+      <button onclick="m.remove()">Continue</button>`)
+    const start = await q.done(0, 'open '+JSON.stringify(transient)+';click Continue')
+    assert.equal(apply(view, start), '')
+    const partial = await q.run(0, 'open '+JSON.stringify(schedule)+' viewport')
+    assert.equal(partial.feedback, undefined)
+    assert.equal(apply(view, partial), '')
+    const current = await q.done(0, 'full')
+    assert.equal(JSON.parse(apply(view, current)).menus.length, 1)
+    const reset = await q.done(0, 'reset')
+    assert.equal(reset.feedback, undefined)
+    assert.equal((await q.open(0, page('<button>Other job</button>'))).feedback, undefined)
+  })
+})
+
+test('with previews off a closed picker stays quiet until opened or a label fails', async () => {
+  await withQue({ ...config, choices: false }, async q => {
     const view = new QueView()
     const opened = await q.open(0, schedule)
     assert.equal(apply(view, opened), '')
@@ -36,6 +106,7 @@ test('a closed picker stays quiet until opened or a label fails', async () => {
     const failed = await q.select(0, 'Service', 'missing')
     assert.equal(failed.reason, 'no_match')
     const retry = JSON.parse(apply(view, failed))
+    assert.deepEqual(failed.feedback, retry)
     assert.equal(retry.menus[0].picked, 1)
     assert.equal(failed.sentInputs, 0)
     assert.equal(retry.menus[0].id, id)
@@ -77,6 +148,7 @@ test('a blocked size reports the unsent step, prior inputs and observed selectio
     const hints = apply(view,r)
     assert.doesNotMatch(hints, /never|Unavailable/)
     const { blocked } = JSON.parse(hints)
+    assert.deepEqual(r.feedback.blocked, blocked)
     assert.equal(blocked.dispatched, false)
     assert.equal(blocked.step, 2)
     assert.equal(blocked.target, id)
@@ -90,6 +162,10 @@ test('a blocked size reports the unsent step, prior inputs and observed selectio
 
 test('feedback remains conservative for missing rows and unknown input delivery', () => {
   const view = new QueView()
+  function apply(v, r) {
+    v.apply(r)
+    return v.feedback(r)
+  }
   const reply = { status:'PAUSE', id:1, worker:0, dispatched:false, reason:'occluded',
     at:{step:1, command:'click', target:4}, changes:[{scope:'main', nodes:[{id:4, name:'Other page',choices:[]}]}] }
   const facts = JSON.parse(apply(view,reply))

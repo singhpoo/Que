@@ -210,15 +210,21 @@ The [Node example](examples/orders.mjs) and [parallel Python example](examples/p
 
 ### Can the agent see dropdown choices before it clicks?
 
-For a native dropdown, the ordinary observation now shows the visible label, such as `Round trip`. Use `select 8 "One way"` with the label. A failed match can return the available choices with zero inputs sent. If a test needs the underlying site value, such as `one_way`, request `get 8` or `find role combobox details`. See [reading a dropdown](CONTROLS.md#inspect-a-native-dropdown).
+Yes. The first observation includes [bounded previews](CONTROLS.md#preview-dropdowns-in-the-first-view) for up to six enabled native dropdowns. In `8 combobox choices=["Round trip","One way"] picked=0:Trip type`, the selected label is `Round trip`. Use `select 8 "One way"` with the label. A failed match can return the available choices with zero inputs sent. If a test needs the underlying site value, such as `one_way`, request `get 8` or `find role combobox details`. See [reading a dropdown](CONTROLS.md#inspect-a-native-dropdown).
 
 When Chromium reports a native dropdown has opened, Que pauses with `new_ui`. For example, `click Service;click Commit` returns the menu and holds Commit. The changed row includes `menuOpen` and a bounded list of labels, even with previews off. Read the choices, then [replace the held steps](CONTROLS.md#when-a-native-menu-opens) with the selection you intend. A focused dropdown alone does not trigger this pause.
 
 The [open-menu example](examples/open-menu.mjs) builds the next model observation from that pause. It forwards the available labels without a second browser request, makes a verified selection and leaves Commit unsent.
 
-To preview other choices, use `choices: ['Service', 'Slot']` with the Node client, `choices=['Service', 'Slot']` in Python or `--choices-for Service --choices-for Slot` on the command line. Que includes a [bounded preview](CONTROLS.md#preview-dropdowns-in-the-first-view) in each matching row. If choosing a service changes the available slots, Que can pause before the next input even when the menu itself stays in place.
+For dense forms, restrict the preview to known field names with `choices: ['Service', 'Slot']` in Node, `choices=["Service", "Slot"]` in Python or `--choices-for Service --choices-for Slot` on the command line. To hide closed previews, use `choices: false`, `choices=False` or `--no-choices`. If choosing a service changes the previewed slots, Que can pause before the next input even when the menu stays in place.
 
-Try `node examples/appointments.mjs`. The [offline example](examples/appointments.mjs) checks the new slots, discards a queued review click and verifies the final selection. Leave previews off for unrelated pages and request individual lists with `options`.
+Try `node examples/appointments.mjs`. The [offline example](examples/appointments.mjs) checks the new slots, discards a queued review click and verifies the final selection.
+
+### What if my agent sees only part of the page?
+
+Workers include [`reply.feedback`](NODE.md#forward-compact-feedback) by default when there is something to report, even without `changes`. For example, a click covered by the cart can return `reason: "occluded"`, `dispatched: false` and `feedback.blocked` with the observed size state and the panel in the way. Earlier inputs in the batch may have landed. Check `sentInputs` and `remaining` before replanning.
+
+If you build the agent’s prompt from selected rows, pass through `feedback` with the action result before requesting the next decision. The field contains evidence Que already observed. It adds no browser calls and never triggers a retry. A host that already forwards the same labels and blocker details can omit this extra field with `feedback: false`, `feedback=False` or `--no-feedback`.
 
 ### Can I run browser agents in parallel?
 

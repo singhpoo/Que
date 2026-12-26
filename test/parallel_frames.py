@@ -133,7 +133,7 @@ class RemoteFrames(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(work(0), work(1))
 
     async def test_native_menu_stops_queued_fill_in_remote_shadow_roots(self):
-        async with AsyncBrowser(2, strict=True, changes=True) as b:
+        async with AsyncBrowser(2, strict=True, changes=True, choices=False) as b:
             async def work(w):
                 await b.run(w, f'open {self.main}/schedule/{w}/shell')
                 await b.run(w, 'frames')
@@ -146,6 +146,9 @@ class RemoteFrames(unittest.IsolatedAsyncioTestCase):
                 menu = next(n for d in held['changes'] if d['scope'] == 'selected'
                             for n in d.get('upsert', []) if n.get('menuOpen'))
                 self.assertEqual(menu['id'], service['id'])
+                self.assertEqual(held['feedback']['menus'], [
+                    {'id': service['id'], 'choices': ['Select', f'Visit {w}'], 'open': True, 'picked': 0}
+                ])
                 self.assertEqual(menu['choices'], [
                     {'label': 'Select', 'selected': True}, {'label': f'Visit {w}'}
                 ])

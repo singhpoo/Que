@@ -98,8 +98,8 @@ class Portable(unittest.TestCase):
                     'select Type one_way', 'cancel', 'select Type "One way"',
                 ], engine=engine)
                 self.assertEqual(proc.returncode, 0, proc.stderr)
-                self.assertIn('value="Round trip":Type', proc.stdout)
-                self.assertIn('value="One way":Type', proc.stdout)
+                self.assertIn('choices=["Round trip","One way"] picked=0:Type', proc.stdout)
+                self.assertIn('choices=same picked=1:Type', proc.stdout)
                 self.assertIn('PAUSE no_match sent=false', proc.stdout)
                 self.assertEqual(packets("QUERY", proc.stdout)[0]["options"][1]["label"], "One way")
                 self.assertNotRegex(proc.stdout, r"Hidden|Secret|one_way|round_trip")
@@ -169,7 +169,7 @@ class Portable(unittest.TestCase):
                     "click Apply;expect status yes", "accept", "resume"
                 ], engine=engine)
                 self.assertEqual(proc.returncode, 0, (proc.stdout[:400], proc.stdout[-300:], proc.stderr))
-                self.assertIn('value="Pro"', proc.stdout)
+                self.assertIn('choices=same picked=1:Plan', proc.stdout)
                 self.assertIn("IMAGE iVBOR", proc.stdout)
                 self.assertIn("PAUSE dialog ", proc.stdout)
                 self.assertIn("status:yes", proc.stdout)

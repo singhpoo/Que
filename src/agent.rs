@@ -1,6 +1,7 @@
 use super::*;
 use std::collections::VecDeque;
 mod expected;
+mod feedback;
 mod fresh;
 mod guards;
 mod metrics;
@@ -354,27 +355,29 @@ fn command(w: &[V]) -> Result<V> {
 
 // Strip redundant label keys in the model transcript. Keep metadata when
 // the menu contains a group, disabled choice or clipped label.
-fn choice_text(line: &mut String, choices: &[V], kept: bool) {
+fn choice_text(
+    line: &mut String,
+    choices: &[V],
+    reference: u64,
+    kept: bool,
+    printed: &mut Vec<(u64, String)>,
+) {
     line.push_str(" choices=");
     if kept {
         line.push_str("same");
     } else {
-        let labels: Vec<_> = choices
-            .iter()
-            .map(|option| {
-                if option["group"].is_null()
-                    && option["disabled"].is_null()
-                    && option["clipped"].is_null()
-                {
-                    option["label"].clone()
-                } else {
-                    let mut item = option.clone();
-                    item.as_object_mut().unwrap().remove("selected");
-                    item
-                }
-            })
-            .collect();
-        line.push_str(&V::Array(labels).to_string());
+        // Only share a fully printed list in this same patch. Compare the
+        // entire serialized preview, including disabled, group and clipping
+        // flags. Each row still reports its own selection and paging offset.
+        let labels = feedback::labels(choices).to_string();
+        if let Some((prior, _)) = printed.iter().find(|(_, list)| *list == labels) {
+            line.push_str(&format!("like({prior})"));
+        } else {
+            line.push_str(&labels);
+            if labels.len() >= 32 {
+                printed.push((reference, labels));
+            }
+        }
     }
     if let Some(index) = choices.iter().position(|option| option["selected"] == true) {
         line.push_str(&format!(" picked={index}"));
@@ -399,6 +402,7 @@ fn compact(v: &V, compact_tables: bool) -> String {
     }
     for key in ["nodes", "upsert"] {
         if let Some(nodes) = v[key].as_array() {
+            let mut printed = Vec::new();
             let pack = compact_tables
                 && key == "nodes"
                 && v["brief"].is_null()
@@ -454,7 +458,9 @@ fn compact(v: &V, compact_tables: bool) -> String {
                         choice_text(
                             &mut line,
                             choices,
+                            id(n),
                             v["kept_choices"][id(n).to_string()] == true,
+                            &mut printed,
                         );
                         continue;
                     }
@@ -503,6 +509,7 @@ fn compact(v: &V, compact_tables: bool) -> String {
 #[derive(Clone, Copy, Default)]
 struct SessionOptions {
     return_changes: bool,
+    feedback: bool,
     compact_tables: bool,
     pause_window: u32,
 }
@@ -558,6 +565,7 @@ async fn start_tab(c: &mut Pipe, tabs: &mut Tabs, offline: bool) -> Result<V> {
 struct Transcript {
     text: Vec<String>,
     changes: Option<Vec<V>>,
+    feedback: Option<feedback::Feedback>,
     compact_tables: bool,
     step: usize,
 }
@@ -589,6 +597,9 @@ impl Transcript {
     }
 
     fn record(&mut self, change: &V) {
+        if let Some(facts) = &mut self.feedback {
+            facts.record(change, self.step);
+        }
         self.rows(change, "selected");
         let text = compact(change, self.compact_tables);
         if !text.is_empty() {
@@ -660,6 +671,7 @@ impl Agent {
         let mut lines = Transcript {
             text: vec![],
             changes: self.options.return_changes.then(Vec::new),
+            feedback: self.options.feedback.then(feedback::Feedback::default),
             compact_tables: self.options.compact_tables,
             step: 1,
         };
@@ -764,7 +776,13 @@ impl Agent {
             if self.need_full {
                 return Err("cancel and request full after navigation".into());
             }
-            let r = send(c, tabs, key, json!({"op":"observe"})).await?;
+            let mut probe = json!({"op":"observe"});
+            if !replacing
+                && let Some(fields) = guards::pending_edits(&self.pending.as_ref().unwrap().2)
+            {
+                probe["verify_fields"] = fields.clone();
+            }
+            let r = send(c, tabs, key, probe).await?;
             let prior = self.pending.take().unwrap();
             if replacing {
                 // Parsing and the revision check happen before throwing away
@@ -776,6 +794,10 @@ impl Agent {
             if r["document"] != doc || r["revision"] != rev || r["reason"].is_string() {
                 lines.record(&r);
                 self.need_full |= r["refresh"].is_string();
+                if r["unconfirmed"].is_u64() || r["reason"] == "value_unconfirmed" {
+                    self.cancel_only = true;
+                    unconfirmed = r["unconfirmed"].as_u64();
+                }
                 reason = r["reason"].as_str().unwrap_or("state_changed").to_owned();
             }
         } else if self.pending.is_some() && !inspection {
@@ -909,6 +931,11 @@ impl Agent {
             let mut call = match k.as_str() {
                 "find" if s["condition"] == "fresh" => V::Null,
                 "find" | "get" | "options" | "viewport" | "text" | "wait" => {
+                    if k == "wait"
+                        && let Some(fields) = guards::pending_edits(&batch)
+                    {
+                        s["verify_fields"] = fields.clone();
+                    }
                     if reads.is_empty() {
                         plan::extend(v, &batch, &mut s);
                     }
@@ -1184,7 +1211,7 @@ impl Agent {
             };
             let waiting = matches!(k.as_str(), "expect" | "wait")
                 || (k == "find" && s["ms"].is_number() && r["query"].is_null());
-            if !blocked && !(waiting && r["reason"].is_string()) {
+            if !blocked && !(waiting && r["reason"].is_string() && !self.cancel_only) {
                 batch.pop_front();
             }
             if let Some(cause) = r["reason"].as_str() {
@@ -1287,6 +1314,12 @@ impl Agent {
         {
             reply["receiptCandidate"] = candidate;
         }
+        if let Some(facts) = lines.feedback {
+            let current = tabs
+                .get(&self.windows.active.unwrap_or(key))
+                .map(|t| &t.view);
+            facts.attach(&mut reply, current.filter(|_| !self.need_full));
+        }
         Ok(reply)
     }
 }
@@ -1320,6 +1353,8 @@ pub(super) async fn cli() -> Result<()> {
     let mut worker_count = None;
     let mut options = SessionOptions::default();
     let mut choices: Option<Vec<String>> = None;
+    let mut no_choices = false;
+    let mut no_feedback = false;
     let mut args = std::env::args().skip(2);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -1327,8 +1362,10 @@ pub(super) async fn cli() -> Result<()> {
             "--strict" => strict = true,
             "--changes" => options.return_changes = true,
             "--compact-tables" => options.compact_tables = true,
-            "--choices" if choices.is_none() => choices = Some(vec![]),
-            "--choices-for" => {
+            "--no-feedback" => no_feedback = true,
+            "--no-choices" if choices.is_none() => no_choices = true,
+            "--choices" if !no_choices && choices.is_none() => choices = Some(vec![]),
+            "--choices-for" if !no_choices => {
                 let name = args.next().ok_or("missing dropdown name")?;
                 if name.trim().is_empty() || name.encode_utf16().count() > 1200 {
                     return Err("expected a nonempty dropdown name up to 1200 characters".into());
@@ -1341,6 +1378,9 @@ pub(super) async fn cli() -> Result<()> {
                     return Err("at most six --choices-for names".into());
                 }
                 names.push(name);
+            }
+            "--choices" | "--no-choices" | "--choices-for" => {
+                return Err("choose --choices, --no-choices or named --choices-for".into());
             }
             "--pause-window" => {
                 options.pause_window = args.next().ok_or("missing pause window")?.parse::<u32>()?;
@@ -1368,7 +1408,7 @@ pub(super) async fn cli() -> Result<()> {
             }
             "--help" => {
                 println!(
-                    "CHROMIUM_PATH=/path/to/chromium que --agent [--offline] [--strict] [--metrics | --tokens] [--choices | --choices-for NAME] [--compact-tables] [--pause-window MS] [--script FILE | --workers N [--changes]]\nOne batch per line. Separate steps with ; or use a multiline script file.\n--workers N (1..16) uses JSON lines with worker, id, batch. Add --changes for ordered row patches. Use reset between independent jobs.\n--choices previews native dropdown labels in the initial view and row updates. Repeat --choices-for NAME for up to six exact names.\n--metrics counts bytes, rows and time. --tokens adds o200k_base counts (build with --features tokens).\nopen URL [dom] [viewport|outline|brief] | observe | full | text ref | image [ref] | click ref [allow-remounts] | hover ref | fill ref text | type text | press key\npoint x y | move x y | drag x y x2 y2 | wheel x y dx dy | expect [role] name | click ref;expect-ui role name [states] [wait ms]\nform ref text ... | date ref YYYY-MM-DD | choose ref query | set ref number | select ref label | row ref text\nresume | cancel | replan;replacement | accept [text] | dismiss | quit\ntabs | newtab | tab N | closetab | frames [ending suffix] | frame N|main | viewport | resize width height\nclick ref;find [within parent] role ROLE [name NAME] fresh ms\nfind filters [details] [wait ms | gone ms] | get ref | options ref [contains text] [from offset] | wait condition | down | up | dblclick | rightclick | focus | blur | check | uncheck | selecttext | keydown | keyup\nback | forward | reload | url | title | upload ref filename | downloads [filename] | image x y width height | network | console"
+                    "CHROMIUM_PATH=/path/to/chromium que --agent [--offline] [--strict] [--metrics | --tokens] [--no-choices | --choices | --choices-for NAME] [--no-feedback] [--compact-tables] [--pause-window MS] [--script FILE | --workers N [--changes]]\nOne batch per line. Separate steps with ; or use a multiline script file.\n--workers N (1..16) uses JSON lines with worker, id, batch. Add --changes for ordered row patches. Use reset between independent jobs.\nNative dropdown labels are previewed by default. Use --no-choices to hide closed menus or --choices-for NAME for up to six exact names.\nWorkers include compact feedback when available. --no-feedback omits that extra field.\n--metrics counts bytes, rows and time. --tokens adds o200k_base counts (build with --features tokens).\nopen URL [dom] [viewport|outline|brief] | observe | full | text ref [details] | image [ref] | click ref [allow-remounts] | hover ref | fill ref text | type text | press key\npoint x y | move x y | drag x y x2 y2 | wheel x y dx dy | expect [role] name | click ref;expect-ui role name [states] [wait ms]\nform ref text ... | date ref YYYY-MM-DD | choose ref query | set ref number | select ref label | row ref text\nresume | cancel | replan;replacement | accept [text] | dismiss | quit\ntabs | newtab | tab N | closetab | frames [ending suffix] | frame N|main | viewport | resize width height\nclick ref;find [within parent] role ROLE [name NAME] fresh ms\nfind filters [details] [wait ms | gone ms] | get ref | options ref [contains text] [from offset] | wait condition | down | up | dblclick | rightclick | focus | blur | check | uncheck | selecttext | keydown | keyup\nback | forward | reload | url | title | upload ref filename | downloads [filename] | image x y width height | network | console"
                 );
                 return Ok(());
             }
@@ -1376,7 +1416,11 @@ pub(super) async fn cli() -> Result<()> {
         }
     }
     metrics.check()?;
+    if !no_choices {
+        choices.get_or_insert_with(Vec::new);
+    }
     if let Some(count) = worker_count {
+        options.feedback = !no_feedback;
         if script.is_some() {
             return Err("use JSON lines instead of --script with --workers".into());
         }

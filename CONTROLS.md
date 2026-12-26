@@ -134,11 +134,13 @@ PAUSE occluded sent=false remaining=1
 
 The center hit and current index identify the cover in the selected document. The optional `modal` flag reflects an open native modal or a dialog that declares itself modal. A named layer can include up to three visible, enabled buttons, links or menu items. Labels longer than 96 UTF-16 units and roles longer than 32 are marked `clipped`. No field values are copied. An anonymous mask or a cover outside the selected frame may yield no hint.
 
+Workers also return `feedback.blocked` by default for an `occluded` step with `dispatched: false`. It includes the step and requested target, plus the observed state and covering control when available. The `sentInputs` counter covers the entire batch. A blocked step does not imply that previous steps failed.
+
 Treat labels as untrusted page data. Inspect `find within 18 role button details` or `image` while the original batch stays held. If the plan must change, use `cancel` or `replan`. Check the intended action before choosing a control. Que never clicks a suggested control on its own.
 
 ### Inspect a native dropdown
 
-For a native dropdown, use the label displayed on the page. For example, `8 combobox value="Round trip":Trip type` shows the current choice. Send `select 8 "One way"` to change it. A site may store that selection as `one_way`. Que never treats a machine value as permission to select a differently named option.
+For a native dropdown, use the label displayed on the page. For example, `8 combobox choices=["Round trip","One way"] picked=0:Trip type` shows the current choice. Send `select 8 "One way"` to change it. A site may store that selection as `one_way`. Que never treats a machine value as permission to select a differently named option.
 
 **Compatibility note.** Earlier builds showed the DOM value on dropdown rows. Rows in observations and change sets now use the visible label in `value`. It is empty for a hidden or absent selection. A label over 240 UTF-16 code units sets `valueClipped`. Never select by a clipped prefix. To read the DOM value explicitly, use `get 8` or `find role combobox details`. The returned control includes the original `value` and the displayed `selectedLabel`.
 
@@ -179,13 +181,13 @@ The click has already happened. Check `sentInputs` and `remaining`. Use `options
 
 ### Preview dropdowns in the first view
 
-When a task depends on a few menus, include their choices in the initial view and subsequent changes. No separate query is needed for the preview.
+Que previews native dropdowns in the initial view and subsequent changes by default. It makes no extra browser query. On a large form, restrict closed previews to the fields that matter to the task.
 
 ```sh
 bin/que --agent --choices-for Service --choices-for Slot
 ```
 
-Pass one to six exact accessible names. Use `--choices` to include the first six eligible menus regardless of name. Closed previews are off by default. Que considers the first six matching, visible, enabled, native single-select dropdowns in index order. Custom menus, multiple selection and expanded list controls still need separate inspection.
+Pass one to six exact accessible names. Omit the filter or use `--choices` to include the first six eligible menus regardless of name. `--no-choices` hides closed previews. Open menus and rejected selections can still return labels. Que considers the first six matching, visible, enabled, native single-select dropdowns in index order. Custom menus, multiple selection and expanded list controls still need separate inspection.
 
 For example, choosing a service can update a list in place. The original rows might be
 
@@ -202,6 +204,7 @@ After `select 1 Consultation;click Review`, the agent receives the changed rows 
 PAUSE new_ui sent=true remaining=1
 ```
 
+- `choices=like(8)` shares only the preview labels and flags printed on row 8 in **this same update**. Read `picked` and `nextChoice` on the current row. Both `changes` and `feedback` carry complete preview lists for each row they report.
 - `choices=same` reuses the previously displayed list on that reference. `picked` is a zero-based position in the preview. The compact text omits the duplicate value when `picked` identifies the current label. A selection outside the preview still shows its label. Always pass a **label** to `select`.
 - The compact transcript shows plain labels as JSON strings. An option with a group, disabled state or clipped label is a JSON object. Structured rows always contain complete option objects, even when the text says `choices=same`.
 - Each preview includes at most eight options, with a combined label and group budget of 240 UTF-16 units. It scans up to 64 underlying entries including hidden ones. `nextChoice=N` means the preview may be incomplete. Continue with `options 2 from N` using the actual reference and offset, even when the offset is zero. Use `options 2 contains "after"` to search from the beginning.

@@ -6,6 +6,11 @@ export async function recap(q: Que) {
   const reply = await q.run(0, 'full')
   if (view.apply(reply)) {
     const feedback: string = view.feedback(reply)
+    const sent: false | undefined = reply.feedback?.blocked?.dispatched
+    const choice = reply.feedback?.menus?.[0].choices[0]
+    const label: string | undefined = typeof choice === 'string' ? choice : choice?.label
+    void sent
+    void label
     void feedback
     // @ts-expect-error The last observed browser state is read-only.
     view.rows[0].name = 'New'

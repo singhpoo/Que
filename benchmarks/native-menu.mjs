@@ -2,6 +2,7 @@
 // A synthetic receipt records what the page saw, independently of Que's pause reason.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -31,6 +32,10 @@ mkdirSync(folder, { recursive: true })
 for (const key of Object.keys(process.env)) if (key.startsWith('BROWSER_')) delete process.env[key]
 const sha = (p) => createHash('sha256').update(readFileSync(p)).digest('hex')
 const builds = { before: resolve(before), after: resolve(after) }
+// Older Que builds hide closed menus by default and predate --no-choices.
+// Detect the flag outside the timed region. Each trial verifies the actual row.
+const optOut = Object.fromEntries(Object.entries(builds).map(([k, file]) =>
+  [k, execFileSync(file, ['--agent', '--help'], {encoding:'utf8'}).includes('--no-choices')]))
 const encoding = get_encoding('o200k_base')
 const tokens = (text) => encoding.encode(text, [], []).length
 const hash = () => ({
@@ -183,7 +188,7 @@ for (const preview of [false, true])
         offline: true,
         strict: true,
         changes: true,
-        choices: preview,
+        choices: preview || (optOut[key] ? false : undefined),
       },
       async (q) => {
         for (let round = 0; round < rounds; round++)

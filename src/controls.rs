@@ -282,7 +282,7 @@ pub(super) async fn query(tab: &mut Tab, c: &mut Pipe, s: &V) -> Result<V> {
     {
         let mut delta = old.update(tab.view.rows.clone(), ReadMode::Changes, false);
         delta["revision"] = json!(tab.view.rev);
-        for key in ["reason", "query"] {
+        for key in ["reason", "query", "unconfirmed"] {
             if !out[key].is_null() {
                 delta[key] = out[key].take();
             }

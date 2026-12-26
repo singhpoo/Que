@@ -17,6 +17,37 @@ def page(body):
 
 
 class Client(unittest.IsolatedAsyncioTestCase):
+    async def test_default_feedback_with_no_separate_row_stream(self):
+        with self.assertRaises(ValueError):
+            AsyncBrowser(1, feedback=1)
+        async with AsyncBrowser(2, offline=True) as b:
+            async def work(w):
+                initial = await b.run(w, page(f"""<select aria-label=Service>
+                    <option>Choose</option><option value=private>Visit {w}</option></select>
+                    <button aria-pressed=false>Size</button>
+                    <aside aria-label="Basket {w}" style="position:fixed;inset:0">
+                    <button>Close</button></aside>"""))
+                self.assertNotIn("changes", initial)
+                self.assertNotIn("private", json.dumps(initial))
+                self.assertEqual(initial["feedback"]["menus"][0]["choices"], ["Choose", f"Visit {w}"])
+                blocked = await b.run(w, "click Size;click Close")
+                self.assertEqual((blocked["reason"], blocked["sentInputs"]), ("occluded", 0))
+                item = blocked["feedback"]["blocked"]
+                self.assertFalse(item["dispatched"])
+                self.assertEqual(item["observed"], {"name": "Size", "pressed": "false"})
+                self.assertEqual(item["blocker"]["name"], f"Basket {w}")
+                self.assertNotIn("feedback", await b.run(w, "cancel"))
+            await asyncio.gather(work(0), work(1))
+        async with AsyncBrowser(1, offline=True, feedback=False, choices=False) as b:
+            r = await b.run(0, page('<select aria-label=Plan><option>A</option><option>B</option></select>'))
+            self.assertNotIn("choices=", r["text"])
+            self.assertNotIn("feedback", r)
+            held = await b.run(0, "select Plan Missing")
+            self.assertNotIn("feedback", held)
+            self.assertIn('"label":"B"', held["text"])
+            self.assertEqual(held["sentInputs"], 0)
+            await b.run(0, "cancel")
+
     async def test_rejected_edit_limits_stay_with_the_paused_worker(self):
         async with AsyncBrowser(2, offline=True) as browser:
             for worker, start in enumerate(("2027-04-01", "2028-04-01")):

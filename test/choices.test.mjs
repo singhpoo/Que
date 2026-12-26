@@ -3,12 +3,34 @@ import test from 'node:test'
 import { Que, withQue } from 'que'
 import { QueView } from 'que/view'
 
-const config = { offline: true, changes: true, choices: true }
+const config = { offline: true, changes: true }
 const page = body => 'data:text/html;charset=utf-8,' + encodeURIComponent(body)
 const menus = reply => reply.changes[0].nodes.filter(n => n.role === 'combobox')
 const items = n => Array.from({ length: n }, (_, i) => '<option>Item ' + i + '</option>').join('')
 
-test('native previews are opt-in, match options and cannot mutate the retained view', async () => {
+test('shared previews refer only to a fully printed equal list in this patch', async () => {
+  await withQue(config, async q => {
+    const selected = items(8).replace('<option>Item 3', '<option selected>Item 3')
+    const initial = await q.open(0, page(`<select aria-label=First>${items(8)}</select>
+      <select aria-label=Second>${selected}<option>More</option></select>
+      <select aria-label=Third>${selected.replace('<option>', '<option disabled>')}</select>`))
+    const [a, b, c] = menus(initial)
+    assert.match(initial.text, new RegExp('choices=like\\(' + a.id + '\\) nextChoice=8 picked=3|choices=like\\(' + a.id + '\\) picked=3 nextChoice=8'))
+    assert.equal(initial.text.split('choices=[').length, 3)
+    assert.deepEqual(initial.feedback.menus.map(x => x.picked), [0, 3, 3])
+    assert.deepEqual(initial.feedback.menus[0].choices, initial.feedback.menus[1].choices)
+    assert.equal(b.choices[3].selected, true)
+    assert.equal(c.choices[0].disabled, true)
+    assert.equal(b.nextChoice, 8)
+    const edit = await q.select(0, b.id, 'Item 4')
+    assert.match(edit.text, /choices=same picked=4/)
+    assert.doesNotMatch(edit.text, /like\(/)
+    assert.equal(edit.feedback.menus[0].choices[4], 'Item 4')
+    assert.equal(edit.feedback.menus[0].picked, 4)
+  })
+})
+
+test('default native previews match options, respect opt-out and cannot mutate the retained view', async () => {
   assert.throws(() => new Que({ ...config, choices: 1 }), TypeError)
   const url = page(`<select aria-label="Region">
     <option value="">Choose</option>

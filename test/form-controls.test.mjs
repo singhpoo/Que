@@ -19,7 +19,11 @@ test('inspect native choices without dispatch, hidden labels or private values',
       </select></label><output id=o>Untouched</output>
       <script>let n=0;s.onchange=()=>o.textContent='Confirmed '+(++n)+' '+s.value</script>`))
     const id = field(opened, 'Service').id
-    assert.doesNotMatch(opened.text, /Deluxe|Internal|Secret|Hidden|Earlier|Other text/)
+    assert.doesNotMatch(opened.text, /Internal|Secret|Hidden|Other text/)
+    assert.deepEqual(opened.feedback.menus[0].choices, [
+      'Choose one', { label:'Earlier', group:'Waitlist', disabled:true },
+      { label:'Deluxe', group:'Book' }, { label:'Later', disabled:true },
+    ])
     assert.equal((await q.find(0, { label: 'Service' })).query.count, 1)
     const result = await q.options(0, 'Service')
     assert.equal(result.status, 'DONE')
@@ -269,6 +273,25 @@ test('an interrupted native event cannot continue with the old queued input', as
   })
 })
 
+test('a new control still interrupts a failed edit even when its menu also changes', async () => {
+  await withQue(config, async q => {
+    for (const update of ["this.options[1].text='Repriced';review.hidden=false", "this.outerHTML='<input aria-label=Plan>'"]) {
+      const start = await q.open(0, page(`<select aria-label=Plan onchange="${update}">
+        <option>Basic</option><option>Pro</option></select><button hidden id=review>Review</button>
+        <button onclick="o.innerText='Sent'">Order</button><output id=o>Draft</output>`))
+      const held = await q.run(0, 'select Plan Pro;click Order')
+      assert.equal(held.reason, 'new_ui', held.text)
+      assert.equal(held.unconfirmedRef, field(start, 'Plan').id)
+      assert.equal(held.feedback.unconfirmedRef, held.unconfirmedRef)
+      assert.equal(held.sentInputs, 1)
+      assert.equal(held.remaining, 1)
+      assert.equal((await q.run(0, 'resume')).reason, 'cancel_required')
+      assert.match((await q.run(0, 'full')).text, /status:Draft/)
+      await q.done(0, 'cancel')
+    }
+  })
+})
+
 test('resume rechecks a selected item even if its visible label alone changed during review', async () => {
   await withQue({ ...config, workers: 3 }, async (q) => {
     await Promise.all([0, 1, 2].map(async (worker) => {
@@ -321,8 +344,8 @@ test('native dropdown observations use visible labels and a failed selection off
       <script>let changes=0;s.onchange=()=>o.textContent='Change '+(++changes)</script>`))
     const trip = field(initial, 'Trip type')
     assert.equal(trip.value, 'Round trip')
-    assert.match(initial.text, /value="Round trip":Trip type/)
-    assert.doesNotMatch(JSON.stringify(initial), /round_trip|one_way|Unused copy|One way|Private|internal/)
+    assert.match(initial.text, /choices=\["Round trip","One way",.* picked=0:Trip type/)
+    assert.doesNotMatch(JSON.stringify(initial), /round_trip|one_way|Unused copy|Private|internal/)
     for (const label of ['one_way', 'One-way']) {
       const miss = await q.run(0, 'select ' + trip.id + ' "' + label + '";click Pay')
       assert.equal(miss.status, 'PAUSE')
@@ -342,7 +365,8 @@ test('native dropdown observations use visible labels and a failed selection off
     assert.equal(picked.status, 'DONE')
     assert.equal(picked.query, undefined)
     assert.match(picked.text, /status:Change 1/)
-    assert.match(picked.text, /value="One way":Trip type/)
+    assert.match(picked.text, /choices=same picked=1:Trip type/)
+    assert.equal(picked.feedback.menus[0].picked, 1)
     assert.doesNotMatch(JSON.stringify(picked), /one_way|Unused copy|Paid/)
     const explicit = await q.done(0, 'get ' + trip.id)
     assert.equal(explicit.query.value, 'one_way')

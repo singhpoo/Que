@@ -21,7 +21,7 @@ const selected = [
 ]
 
 test('an open native menu holds the next input and returns only visible labels', async () => {
-  await withQue(config, async (q) => {
+  await withQue({ ...config, choices: false }, async (q) => {
     const view = new QueView()
     assert(view.apply(await q.open(0, form(choices))))
     const id = menu(view).id
@@ -104,7 +104,8 @@ test('focus, a prevented click and a direct select do not create a popup', async
       const r = await q.done(0, action + ';click Commit')
       assert.equal(r.sentInputs, 2)
       assert.match(r.text, action.startsWith('select') ? /status:Saved 3 x1/ : /status:Saved 0 x1/)
-      assert.doesNotMatch(r.text, /menuOpen|choices=/)
+      assert.doesNotMatch(r.text, /menuOpen|choices=\[/)
+      assert(!r.feedback?.menus?.some(m => m.open))
     }
   })
 })

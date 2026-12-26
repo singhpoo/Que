@@ -85,7 +85,7 @@ class Native(unittest.TestCase):
         <input aria-label="Score" type=range min=0 max=100>
         <input aria-label="D" type=date>""")
         self.assertIn('value="Grace"',self.run_batch("form A Ada B Grace"))
-        self.assertIn('value="Canada"',self.run_batch("select Country Canada"))
+        self.assertIn('choices=same picked=1:Country',self.run_batch("select Country Canada"))
         self.assertIn('value="73"',self.run_batch("set Score 73"))
         self.assertIn("value_out_of_range sent=false",self.run_batch("set Score 130"))
         self.run_batch("cancel")

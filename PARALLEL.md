@@ -8,7 +8,7 @@ The [Node and TypeScript client](NODE.md) and [Python client](que.py) both use t
 
 ## Run the example
 
-For agents that inspect booking forms, `AsyncBrowser(4, changes=True, choices=["Service", "Slot"])` includes [native dropdown previews](CONTROLS.md#preview-dropdowns-in-the-first-view) on matching rows. All workers share the name filter. Each worker retains its own references and observations across commands. A reset clears the observed page and keeps the filter.
+By default `AsyncBrowser(4)` previews up to six enabled native dropdowns. Use `choices=False` to suppress closed previews. On a booking form, `AsyncBrowser(4, changes=True, choices=["Service", "Slot"])` limits [native dropdown previews](CONTROLS.md#preview-dropdowns-in-the-first-view) to those two fields. All workers share the name filter. Each worker retains its own references and observations across commands. A reset clears the observed page and keeps the filter.
 
 Set `CHROMIUM_PATH` to the absolute path of a **headless shell**. Use Python 3.11 or later. The [async client](que.py) uses only the standard library. From this package directory, run
 
@@ -86,6 +86,7 @@ Start `bin/que --agent --workers 4 --strict`. Add `--offline` for local files an
 - Normal replies include `status`, `reason`, `text`, `images`, `remaining`, `dispatched`, `executed`, `inputs`, `worker` and `id`. Protocol errors may include only routing, status and reason. Each `IMAGE` marker in `text` corresponds to the next base64 image in `images`.
 - When available, `at.step`, `at.command` and `at.target` identify the stop in the current execution. Counting starts at 1 and excludes declarations. `mismatch` describes an unmet `expect-ui` declaration.
 - Use `--pause-window 100`, `AsyncBrowser(4, pause_window_ms=100)` or `new Que({ workers: 4, pauseWindowMs: 100 })` to [include a late change in the same pause](NATIVE.md#interruption-policy). The waiting worker holds its own tail. Others can keep running.
+- By default, `reply.get("feedback")` can include changed `menus`, a `blocked` step, `unconfirmedRef`, `limits` or `startupBlank`. Send those details to the agent once if you filter its normal observation. `feedback=False` or `--no-feedback` suppresses the field. See the [field guide](NODE.md#forward-compact-feedback).
 - With `--changes`, `changes` contains ordered structured patches. Each has a `step` and `scope` of `selected` or `main`. A `nodes` array replaces the view. Apply `remove` before `upsert` and honor `splice` in the surviving order. A `main` preview during child work belongs to a different view. Respect `viewport`, `outline`, `brief` and `refresh`. Commands without a row change can return an empty list. The compact transcript is still available in `text`.
 - `--metrics` and `--tokens` add [measurement fields](NATIVE.md#measure-observations). In Python use `AsyncBrowser(4, changes=True, metrics=True)`. In Node use `new Que({ workers: 4, changes: true, metrics: true })`.
 - `dispatched` describes the stopping step. Earlier inputs in the batch can already have run. An unknown outcome requires checking the application. Never retry an input automatically.

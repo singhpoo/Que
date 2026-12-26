@@ -12,7 +12,7 @@ const html = `<!doctype html>
   <button onclick="state.textContent='Committed'">Commit</button>
   <output id="state">Draft</output>`
 
-await withQue({ offline: true, changes: true, strict: true }, async (q) => {
+await withQue({ offline: true, changes: true, strict: true, choices: false }, async (q) => {
   const view = new QueView()
   const start = await q.open(0, 'data:text/html;charset=utf-8,' + encodeURIComponent(html))
   assert(view.apply(start))

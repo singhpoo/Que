@@ -118,7 +118,7 @@ node benchmarks/choices.mjs menu-preview 18 bin/que
 node benchmarks/fields.mjs order-guard 12 "$base/bin/que" bin/que
 ```
 
-The [menu benchmark](choices.mjs) runs five tasks on four workers. It rotates three settings on the same build. The default requests choices as needed. `choices: true` previews up to six menus. A fixed list of names previews only matching menus. All three modes search the long list directly. The timing includes opening the page. Tokenization runs afterward with `o200k_base`. The script counts every browser reply, including pauses and cancellations. Choose a multiple of three rounds to balance the order.
+The [menu benchmark](choices.mjs) runs five tasks on four workers. It rotates three settings on the same build. `explicit` sets `choices: false` and requests choices as needed. `preview` uses the default behavior of previewing up to six menus. `named` previews only matching menus. All three modes search the long list directly. The timing includes opening the page. Tokenization runs afterward with `o200k_base`. The script counts each reply’s compact `text`, including pauses and cancellations. It excludes structured JSON and model reasoning. Choose a multiple of three rounds to balance the order.
 
 The [field benchmark](fields.mjs) edits a menu, date or range, then queues a simulated order. Twelve cases change the field before the next click. Four cases leave it intact. The page counts orders independently. The candidate must hold every changed order, refuse a blind resume and submit each unchanged order exactly once.
 

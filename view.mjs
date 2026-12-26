@@ -150,6 +150,7 @@ export class QueView {
     if (reply.worker !== this.#worker || reply.id !== this.#last)
       throw new RangeError('Apply this reply before reading feedback')
     if (reply.status === 'ERROR' || reply.dispatched === null) return ''
+    if (reply.feedback) return JSON.stringify(reply.feedback)
     const facts = {}
     if (reply.startupBlank) facts.startupBlank = true
     if (reply.unconfirmedRef !== undefined) facts.unconfirmedRef = reply.unconfirmedRef

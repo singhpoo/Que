@@ -48,9 +48,14 @@ await withQue({ offline: true, changes: true }, async q => {
     return reply
   }
 
-  apply(await q.open(0, 'data:text/html,' + encodeURIComponent(html)))
+  const initial = apply(await q.open(0, 'data:text/html,' + encodeURIComponent(html)))
   const trip = row('Trip type')
   assert.equal(trip.value, 'Round trip')
+  const menu = initial.feedback.menus.find(m => m.id === trip.id)
+  assert.equal(menu.choices[menu.picked], trip.value)
+  assert(menu.choices.includes(request.trip))
+  // Deliberately send the site's internal code to test recovery. In normal
+  // use, choose the exact visible label from the initial preview.
   const miss = await reject(`select ${trip.id} "one_way"`, 'no_match')
 
   // Keep the error's options when forwarding a pause to an agent.
@@ -77,7 +82,7 @@ await withQue({ offline: true, changes: true }, async q => {
   await reject(`fill ${date.id} "04/16/2027"`, 'invalid_date')
   apply(await q.done(0, 'cancel'))
   const outside = await reject(`fill ${date.id} 2027-03-31`, 'value_out_of_range')
-  const { limits } = JSON.parse(view.feedback(outside))
+  const { limits } = outside.feedback
   assert.equal(limits.target, date.id)
   assert.equal(limits.inputType, 'date')
   // Compare the known ISO date. Never substitute a different travel date.

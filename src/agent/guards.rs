@@ -24,6 +24,13 @@ pub(super) fn input(kind: &str) -> bool {
 // Keep confirmations on the next queued input, including across reads,
 // waits and a reviewed pause. Carry them through form edits, then stop at
 // the next action. A fresh plan never inherits the old plan's conditions.
+pub(super) fn pending_edits(steps: &VecDeque<V>) -> Option<&V> {
+    steps
+        .iter()
+        .find(|s| s["kind"].as_str().is_some_and(input))?
+        .get("verify_fields")
+}
+
 pub(super) fn carry_edits(steps: &mut VecDeque<V>, step: &V, result: &V) {
     if result["edited"].is_null()
         && (!step["verify_fields"].is_array()

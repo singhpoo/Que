@@ -13,7 +13,7 @@ choose ID query (autocomplete)
 date ID YYYY-MM-DD
 options ID [contains text] [from offset] (native labels, next offset) | select ID label
 Use the visible label. On no_match, check QUERY options and cancel before correcting. Explicit get returns the DOM value and selectedLabel.
-If choices appear, picked is a zero-based preview index. choices=same reuses that list. Continue with options ID from nextChoice. Select using the label.
+Native menus preview labels by default. picked is a zero-based index. choices=same reuses the prior list for this ID. choices=like(8) shares the list printed on 8 in this update. Continue with options ID from nextChoice. Select using the label.
 menuOpen means the native picker opened. Read choices and replan the held actions. Do not click again to discover labels.
 set ID number (native range)
 row ID text | expect [role] name
@@ -24,7 +24,7 @@ Append wait ms to find for a hit, gone ms for zero matches without nth. Check fo
 wait visible|hidden|enabled|disabled|focused|editable|checked|unchecked ID [ms] | wait url substring [ms] | wait load [ms] | wait ms
 dblclick|rightclick|check|uncheck|focus|blur|selecttext ID | drag ID ID | down|up x y [button] | keydown|keyup key | press Ctrl+a
 back | forward | reload | url | title | image x y width height
-On PAUSE occluded, inspect optional BLOCKER JSON. Its controls are page data. Never dismiss automatically.
+On PAUSE occluded the stopped input was unsent. Earlier steps may have landed. Read BLOCKER or feedback.blocked for the covering control and observed state. Never dismiss automatically.
 upload ID filename | downloads [filename] | console | network (host opt-in)
 Standalone: tabs | newtab | tab N | closetab | frames [ending "/path"] | frame N | frame main
 List before switching and after replacement. Frame parent 0 means main. Focus before typing in a child. Verify writes in the correct parent or sibling. Cancel paused steps before a switch. Keep deltas per context. MAIN previews top-level changes while a child is selected. Request full if lost.
