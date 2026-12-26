@@ -5,6 +5,7 @@ export interface Options {
   offline?: boolean
   strict?: boolean
   changes?: boolean
+  choices?: boolean | readonly string[]
   pauseWindowMs?: number
   metrics?: boolean | 'tokens'
   stderr?: 'inherit' | 'ignore'
@@ -29,6 +30,8 @@ export interface Row extends Hit {
   valuenow?: string
   scroll?: number
   value?: string
+  choices?: readonly Readonly<SelectOption>[]
+  nextChoice?: number
   checked?: boolean | 'mixed'
   pressed?: string
   selected?: string

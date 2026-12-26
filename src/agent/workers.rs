@@ -196,6 +196,7 @@ pub(super) async fn serve(
     metrics: metrics::Mode,
     changes: bool,
     pause_window: u32,
+    choices: Option<Vec<String>>,
 ) -> Result<()> {
     if !(1..=MAX_WORKERS).contains(&count) {
         return Err("workers must be between 1 and 16".into());
@@ -212,6 +213,7 @@ pub(super) async fn serve(
     }
     let mut browser =
         Pipe::spawn(&std::env::var("CHROMIUM_PATH").map_err(|_| "set CHROMIUM_PATH")?)?;
+    browser.choices = choices;
     let mut workers: Vec<_> = (0..count)
         .map(|i| {
             Some(Worker {

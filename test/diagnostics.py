@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BINARY = Path(os.environ.get("QUE_BINARY", ROOT / "bin/que")).resolve()
 
 
-def run_agent(lines, *, inspect=True, text=False, engine=None, script=None):
+def run_agent(lines, *, inspect=True, text=False, engine=None, script=None, flags=()):
     env = dict(os.environ, QUE_BINARY=str(BINARY))
     for key in ["BROWSER_INSPECT", "BROWSER_CONSOLE_TEXT", "BROWSER_PROFILE",
                 "BROWSER_UPLOADS", "BROWSER_DOWNLOADS", "BROWSER_TRACE"]:
@@ -24,6 +24,7 @@ def run_agent(lines, *, inspect=True, text=False, engine=None, script=None):
     else:
         cmd = [BINARY, "--agent"]
     cmd.append("--offline")
+    cmd.extend(flags)
     if script:
         cmd += ["--script", ROOT / script]
     return subprocess.run(cmd, env=env, input="\n".join([*lines, "quit", ""]),
@@ -86,6 +87,20 @@ class Diagnostics(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("TEST_PORTABLE") == "1", "set TEST_PORTABLE=1 for optional engines")
 class Portable(unittest.TestCase):
+    def test_named_dropdown_preview_and_delta(self):
+        for engine in ["firefox", "webkit"]:
+            with self.subTest(engine=engine):
+                proc = run_agent([
+                    fixture("""<select aria-label="Care plan"><option>Basic</option>
+                        <option value=2>Pro</option></select>
+                        <select aria-label=Other><option>Any</option><option>Unrelated</option></select>"""),
+                    'select "Care plan" Pro',
+                ], engine=engine, flags=("--choices-for", "Care plan"))
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertIn('choices=["Basic","Pro"] picked=0', proc.stdout)
+                self.assertIn('choices=same picked=1', proc.stdout)
+                self.assertNotIn("Unrelated", proc.stdout)
+
     def test_replaced_dropdown_option_holds_the_order(self):
         for engine in ["firefox", "webkit"]:
             with self.subTest(engine=engine):

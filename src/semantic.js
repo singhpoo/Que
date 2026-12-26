@@ -26,15 +26,24 @@ function selectOptions(s) {
   const e = live.get(s.ref)
   if (!previous.has(s.ref) || !visible(e)) return { error: 'stale_ref' }
   if (!e.matches('select:not([multiple])')) return { error: 'unsupported_control' }
+  return optionPage(e, s, false)
+}
+function optionPage(e, s, preview) {
   const list = e.options, filter = s.contains.toLocaleLowerCase()
   const result = { id: s.ref, options: [], next: null }
   const locked = disabled(e)
+  let remaining = 240
   for (let i = s.from; i < list.length; i++) {
+    // Bound the walk too. A large dropdown may start with hidden items.
+    if (preview && i >= 64) {
+      result.next = i
+      break
+    }
     const option = list[i]
     const label = optionLabel(option)
     if (filter && !label.toLocaleLowerCase().includes(filter)) continue
     if (!offered(option, e)) continue
-    if (result.options.length === 20) {
+    if (result.options.length === (preview ? 8 : 20)) {
       result.next = i
       break
     }
@@ -43,11 +52,41 @@ function selectOptions(s) {
     const parent = option.parentElement
     if (parent.localName === 'optgroup' && parent.label)
       row.group = tidy(parent.label).slice(0, 120).toWellFormed()
+    if (preview) {
+      remaining -= row.label.length + (row.group?.length ?? 0)
+      if (remaining < 0) {
+        result.next = i
+        break
+      }
+    }
     if (option.selected) row.selected = true
     if (locked || disabled(option)) row.disabled = true
     result.options.push(row)
   }
   return result
+}
+// Decorate the flat index without mutating cached subtrees. An unchanged
+// row keeps its identity, even when other controls are re-read. If a menu
+// moves out of the first six, diffing the plain row removes its preview.
+const previews = new WeakMap()
+function previewChoices(rows) {
+  let remaining = 6
+  for (let i = 0; i < rows.length && remaining; i++) {
+    const n = rows[i]
+    if (n.role !== 'combobox' || n.disabled || n.masked || !n.action) continue
+    if (choiceNames.length && !choiceNames.includes(n.name)) continue
+    const e = live.get(n.id)
+    if (e?.localName !== 'select' || e.multiple || e.size > 1 || !visible(e)) continue
+    remaining--
+    let row = previews.get(n)
+    if (!row) {
+      const page = optionPage(e, {ref:n.id, from:0, contains:''}, true)
+      row = { ...n, choices:page.options }
+      if (page.next !== null) row.nextChoice = page.next
+      previews.set(n, row)
+    }
+    rows[i] = row
+  }
 }
 let guard
 function prepare(s) {

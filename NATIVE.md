@@ -29,6 +29,8 @@ printf 'resume\n' | bin/que --agent --offline --script examples/edit.agent
 
 ## How Que observes changes
 
+Use `--choices-for Service --choices-for Slot` to add [bounded native dropdown labels](CONTROLS.md#preview-dropdowns-in-the-first-view) to regular observations. `--choices` previews up to six eligible menus without a name filter. Previews are off by default.
+
 A persistent index inside Chromium listens for DOM mutations and focus, input, scroll, resize and style transition events. It caches subtrees, checks live form properties, and returns changed rows and any necessary order changes to Rust. An explicit full request, a context replacement or the first read more than two seconds after a scan forces reconciliation. Large edits can still cause a full walk. New main documents get a fresh isolated world.
 
 The reader preserves visible text alongside an accessible label when they differ. For example, a labelled blade can return both its name and a case number in the same delta.

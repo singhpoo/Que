@@ -114,6 +114,7 @@ export class Que {
     offline = false,
     strict = false,
     changes = false,
+    choices = false,
     pauseWindowMs = 0,
     metrics = false,
     stderr = 'ignore',
@@ -121,6 +122,10 @@ export class Que {
     if (!Number.isInteger(workers) || workers < 1 || workers > 16)
       throw new RangeError('Expected 1–16 workers')
     if (!chromium) throw new TypeError('Set CHROMIUM_PATH or pass chromium')
+    if (typeof choices !== 'boolean' && (!Array.isArray(choices) || !choices.length ||
+        choices.length > 6 || Array.from(choices).some(name =>
+          typeof name !== 'string' || !name.trim() || name.includes('\0') || name.length > 1200)))
+      throw new TypeError('Expected choices to be a boolean or 1–6 dropdown names')
     if (!Number.isInteger(pauseWindowMs) || pauseWindowMs < 0 || pauseWindowMs > 250)
       throw new RangeError('Expected pauseWindowMs between 0 and 250')
     if (![false, true, 'tokens'].includes(metrics)) throw new TypeError('Invalid metrics option')
@@ -132,6 +137,8 @@ export class Que {
     if (offline) args.push('--offline')
     if (strict) args.push('--strict')
     if (changes) args.push('--changes')
+    if (choices === true) args.push('--choices')
+    if (Array.isArray(choices)) for (const name of choices) args.push('--choices-for', name)
     if (pauseWindowMs) args.push('--pause-window', String(pauseWindowMs))
     if (metrics) args.push(metrics === 'tokens' ? '--tokens' : '--metrics')
     const child = (this.#child = spawn(executable, args, {

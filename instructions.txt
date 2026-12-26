@@ -11,6 +11,7 @@ form ID text ID text
 choose ID query (autocomplete)
 date ID YYYY-MM-DD
 options ID [contains text] [from offset] (native labels, next offset) | select ID label
+If choices appear, picked is a zero-based preview index. choices=same reuses that list. Continue with options ID from nextChoice. Select using the label.
 set ID number (native range)
 row ID text | expect [role] name
 find role button name Save | find role switch iname Voices details | find label text | find within ID contains text nth 0 | get ID

@@ -38,6 +38,10 @@ The first argument is a zero-based worker. Use `workers: 1` through `workers: 16
 
 ## Discover a native dropdown choice
 
+For a known booking workflow, pass `{ changes: true, choices: ['Service', 'Slot'] }` to `withQue`. This includes a preview in the normal row patches. `choices: true` includes up to six matching menus without filtering by name. Omit the option to keep the default view small.
+
+In the [offline appointment example](examples/appointments.mjs), `view.rows` exposes `row.choices` as read-only option records. The next enabled label can appear in a `new_ui` change on an existing reference. If `row.nextChoice !== undefined`, use `q.options(worker, row.id, { from: row.nextChoice })` to continue. See [preview limits and text output](CONTROLS.md#preview-dropdowns-in-the-first-view).
+
 Read the labels before choosing one. The query leaves focus and selection alone. For a native single-select named Service, the following helper checks for exactly one available match.
 
 ```js

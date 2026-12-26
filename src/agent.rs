@@ -350,6 +350,35 @@ fn command(w: &[V]) -> Result<V> {
     })
 }
 
+// Strip redundant label keys in the model transcript. Keep metadata when
+// the menu contains a group, disabled choice or clipped label.
+fn choice_text(line: &mut String, choices: &[V], kept: bool) {
+    line.push_str(" choices=");
+    if kept {
+        line.push_str("same");
+    } else {
+        let labels: Vec<_> = choices
+            .iter()
+            .map(|option| {
+                if option["group"].is_null()
+                    && option["disabled"].is_null()
+                    && option["clipped"].is_null()
+                {
+                    option["label"].clone()
+                } else {
+                    let mut item = option.clone();
+                    item.as_object_mut().unwrap().remove("selected");
+                    item
+                }
+            })
+            .collect();
+        line.push_str(&V::Array(labels).to_string());
+    }
+    if let Some(index) = choices.iter().position(|option| option["selected"] == true) {
+        line.push_str(&format!(" picked={index}"));
+    }
+}
+
 // Keep IDs and parent relationships. Plain text uses "id:content".
 // Page data cannot inject a newline, response header or executable command.
 fn compact(v: &V) -> String {
@@ -392,6 +421,16 @@ fn compact(v: &V) -> String {
                     }
                     if k == "checked" && val.is_boolean() {
                         line.push_str(if val == true { " [x]" } else { " [ ]" });
+                        continue;
+                    }
+                    if k == "choices"
+                        && let Some(choices) = val.as_array()
+                    {
+                        choice_text(
+                            &mut line,
+                            choices,
+                            v["kept_choices"][id(n).to_string()] == true,
+                        );
                         continue;
                     }
                     line.push(' ');
@@ -1188,6 +1227,7 @@ pub(super) async fn cli() -> Result<()> {
     let mut script = None;
     let mut worker_count = None;
     let mut changes = false;
+    let mut choices: Option<Vec<String>> = None;
     let mut pause_window = 0;
     let mut args = std::env::args().skip(2);
     while let Some(arg) = args.next() {
@@ -1195,6 +1235,21 @@ pub(super) async fn cli() -> Result<()> {
             "--offline" => offline = true,
             "--strict" => strict = true,
             "--changes" => changes = true,
+            "--choices" if choices.is_none() => choices = Some(vec![]),
+            "--choices-for" => {
+                let name = args.next().ok_or("missing dropdown name")?;
+                if name.trim().is_empty() || name.encode_utf16().count() > 1200 {
+                    return Err("expected a nonempty dropdown name up to 1200 characters".into());
+                }
+                if choices.as_ref().is_some_and(Vec::is_empty) {
+                    return Err("choose --choices or --choices-for".into());
+                }
+                let names = choices.get_or_insert_with(Vec::new);
+                if names.len() == 6 {
+                    return Err("at most six --choices-for names".into());
+                }
+                names.push(name);
+            }
             "--pause-window" => {
                 pause_window = args.next().ok_or("missing pause window")?.parse::<u32>()?;
                 if pause_window > 250 {
@@ -1221,7 +1276,7 @@ pub(super) async fn cli() -> Result<()> {
             }
             "--help" => {
                 println!(
-                    "CHROMIUM_PATH=/path/to/chromium que --agent [--offline] [--strict] [--metrics | --tokens] [--pause-window MS] [--script FILE | --workers N [--changes]]\nOne batch per line. Separate steps with ; or use a multiline script file.\n--workers N (1..16) uses JSON lines with worker, id, batch. Add --changes for ordered row patches. Use reset between independent jobs.\n--metrics counts bytes, rows and time. --tokens adds o200k_base counts (build with --features tokens).\nopen URL [dom] [viewport|outline|brief] | observe | full | text ref | image [ref] | click ref [allow-remounts] | hover ref | fill ref text | type text | press key\npoint x y | move x y | drag x y x2 y2 | wheel x y dx dy | expect [role] name | click ref;expect-ui role name [states] [wait ms]\nform ref text ... | date ref YYYY-MM-DD | choose ref query | set ref number | select ref label | row ref text\nresume | cancel | replan;replacement | accept [text] | dismiss | quit\ntabs | newtab | tab N | closetab | frames [ending suffix] | frame N|main | viewport | resize width height\nclick ref;find [within parent] role ROLE [name NAME] fresh ms\nfind filters [details] [wait ms | gone ms] | get ref | options ref [contains text] [from offset] | wait condition | down | up | dblclick | rightclick | focus | blur | check | uncheck | selecttext | keydown | keyup\nback | forward | reload | url | title | upload ref filename | downloads [filename] | image x y width height | network | console"
+                    "CHROMIUM_PATH=/path/to/chromium que --agent [--offline] [--strict] [--metrics | --tokens] [--choices | --choices-for NAME] [--pause-window MS] [--script FILE | --workers N [--changes]]\nOne batch per line. Separate steps with ; or use a multiline script file.\n--workers N (1..16) uses JSON lines with worker, id, batch. Add --changes for ordered row patches. Use reset between independent jobs.\n--choices previews native dropdown labels in the initial view and row updates. Repeat --choices-for NAME for up to six exact names.\n--metrics counts bytes, rows and time. --tokens adds o200k_base counts (build with --features tokens).\nopen URL [dom] [viewport|outline|brief] | observe | full | text ref | image [ref] | click ref [allow-remounts] | hover ref | fill ref text | type text | press key\npoint x y | move x y | drag x y x2 y2 | wheel x y dx dy | expect [role] name | click ref;expect-ui role name [states] [wait ms]\nform ref text ... | date ref YYYY-MM-DD | choose ref query | set ref number | select ref label | row ref text\nresume | cancel | replan;replacement | accept [text] | dismiss | quit\ntabs | newtab | tab N | closetab | frames [ending suffix] | frame N|main | viewport | resize width height\nclick ref;find [within parent] role ROLE [name NAME] fresh ms\nfind filters [details] [wait ms | gone ms] | get ref | options ref [contains text] [from offset] | wait condition | down | up | dblclick | rightclick | focus | blur | check | uncheck | selecttext | keydown | keyup\nback | forward | reload | url | title | upload ref filename | downloads [filename] | image x y width height | network | console"
                 );
                 return Ok(());
             }
@@ -1233,12 +1288,22 @@ pub(super) async fn cli() -> Result<()> {
         if script.is_some() {
             return Err("use JSON lines instead of --script with --workers".into());
         }
-        return workers::serve(count, offline, strict, metrics, changes, pause_window).await;
+        return workers::serve(
+            count,
+            offline,
+            strict,
+            metrics,
+            changes,
+            pause_window,
+            choices,
+        )
+        .await;
     }
     if changes {
         return Err("--changes requires --workers".into());
     }
     let mut c = Pipe::spawn(&std::env::var("CHROMIUM_PATH").map_err(|_| "set CHROMIUM_PATH")?)?;
+    c.choices = choices;
     let mut tabs = HashMap::new();
     c.next_ref = Some(0);
     let mut agent = Agent {

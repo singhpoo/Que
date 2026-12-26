@@ -70,9 +70,50 @@ fn reveals_ui(n: &V, old: Option<&V>) -> bool {
                 || prev["text"] != n["text"]
                 || prev["parent"] != n["parent"]
                 || (prev["disabled"] == true && n["disabled"] != true)
+                || reveals_choices(n, prev)
         })
 }
+
+// A dependent dropdown may offer new actions without replacing the
+// element. Changing only the current selection is a normal edit.
+fn reveals_choices(row: &V, previous: &V) -> bool {
+    let Some(choices) = row["choices"].as_array() else {
+        return false;
+    };
+    let old = previous["choices"].as_array().map_or(&[][..], |v| &v[..]);
+    choices.iter().enumerate().any(|(i, option)| {
+        option["disabled"] != true && old.get(i).is_none_or(|prior| !same_choice(option, prior))
+    })
+}
+fn same_choice(option: &V, prior: &V) -> bool {
+    ["label", "group", "clipped", "disabled"]
+        .into_iter()
+        .all(|key| prior[key] == option[key])
+}
 impl View {
+    // Only the compact transcript may reuse a previously delivered menu.
+    // Structured upserts stay complete so a host can replace the whole row.
+    fn kept_choices<'a>(&self, out: &mut V, changed: impl Iterator<Item = &'a V>) {
+        if self.brief.is_some() || self.viewport || !self.folded.is_empty() {
+            return;
+        }
+        for row in changed {
+            let Some(next) = row["choices"].as_array().filter(|v| !v.is_empty()) else {
+                continue;
+            };
+            let Some(&index) = self.positions.get(&id(row)) else {
+                continue;
+            };
+            let prior = &self.rows[index];
+            if let Some(old) = prior["choices"].as_array()
+                && prior["nextChoice"] == row["nextChoice"]
+                && next.len() == old.len()
+                && next.iter().zip(old).all(|(a, b)| same_choice(a, b))
+            {
+                out["kept_choices"][id(row).to_string()] = json!(true);
+            }
+        }
+    }
     // Some pages redraw a toolbar after checking media or fullscreen state.
     // This is only a proof about the indexed controls. Never reuse a removed
     // handle, and never infer equivalence across a partial view or a re-order.
@@ -118,6 +159,7 @@ impl View {
         self.rev += u64::from(!changes.is_empty());
         let mut out = json!({"from":from,"revision":self.rev,"document":self.doc});
         if !changes.is_empty() {
+            self.kept_choices(&mut out, changes.iter());
             for row in &changes {
                 if let Some(omitted) = &mut self.brief {
                     omitted.remove(&id(row));
@@ -237,6 +279,7 @@ impl View {
                 }
             }
             if !changed.is_empty() {
+                self.kept_choices(&mut out, changed.iter().copied());
                 out["upsert"] = json!(changed)
             }
             if !removed.is_empty() {
@@ -494,9 +537,10 @@ impl Tab {
             self.world = Some(cdp.world(session, id, strfield(frame, "id")?)?);
             let base = cdp.next_ref.unwrap_or(self.view.doc * 1_000_000);
             let script = format!(
-                "globalThis.firstRef={};globalThis.refStep={};{}",
+                "globalThis.firstRef={};globalThis.refStep={};globalThis.queChoices={};{}",
                 base,
                 cdp.stride,
+                json!(cdp.choices),
                 include_str!("surface.js").replace("/* SEMANTICS */", include_str!("semantic.js"))
             );
             self.eval(cdp, &script, true).await?;

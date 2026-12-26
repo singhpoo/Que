@@ -7,6 +7,13 @@ export async function recap(q: Que) {
   if (view.apply(reply)) {
     // @ts-expect-error The last observed browser state is read-only.
     view.rows[0].name = 'New'
+    const first = view.rows[0].choices?.[0]
+    if (first) {
+      const name: string = first.label
+      // @ts-expect-error Nested choice records in the view are read-only.
+      first.label = name
+    }
+    const offset: number | undefined = view.rows[0].nextChoice
     return view.recap()
   }
 }
@@ -79,4 +86,4 @@ export async function review(q: Que) {
   }
 }
 
-export const run = () => withQue({ offline: true, workers: 2, metrics: 'tokens' }, review)
+export const run = () => withQue({ offline: true, choices: true, workers: 2, metrics: 'tokens' }, review)

@@ -112,11 +112,13 @@ class RemoteFrames(unittest.IsolatedAsyncioTestCase):
         return frames[0]['frame']
 
     async def test_option_discovery_and_native_dates_in_separate_remote_shadow_roots(self):
-        async with AsyncBrowser(2, strict=True) as b:
+        async with AsyncBrowser(2, strict=True, choices=True, changes=True) as b:
             async def work(w):
                 await b.run(w, f'open {self.main}/schedule/{w}/shell')
                 await b.run(w, 'frames')
-                await b.run(w, 'frame 1')
+                frame = await b.run(w, 'frame 1')
+                service = next(n for n in frame['changes'][0]['nodes'] if n['name'] == 'Service')
+                self.assertIn({'label': f'Visit {w}'}, service['choices'])
                 reply = await b.run(w, 'options Service contains Visit')
                 self.assertEqual(reply['sentInputs'], 0)
                 line = next(s for s in reply['text'].splitlines() if s.startswith('QUERY '))

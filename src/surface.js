@@ -4,6 +4,7 @@
   // Retain the last observed bounds locally. They never enlarge a snapshot.
   const bounds = new WeakMap()
   const stride = globalThis.refStep || 1
+  const choiceNames = globalThis.queChoices
   let next = globalThis.firstRef || 0,
     live = new Map()
   const id = (e) => {
@@ -362,7 +363,8 @@
       if (e.matches('input,textarea,select') || e.scrollTop)
         controls.set(e, state(e))
       if (e.shadowRoot) watch(e.shadowRoot)
-      // Native popup options have no page hit boxes. Read them on demand.
+      // Native popup options have no page hit boxes. A preview belongs
+      // to the select row, never to separate clickable references.
       const popup = e.localName === 'select' && !e.multiple && e.size <= 1 &&
         style.appearance !== 'base-select'
       if (!leaf && !calendar && !popup)
@@ -734,6 +736,7 @@
       try { rows = read(true) }
       catch (e) { throw e === tooLarge ? Error('view_too_large') : e }
     }
+    if (choiceNames) previewChoices(rows)
     dirty.clear()
     deep.clear()
     refresh = false

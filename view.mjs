@@ -2,6 +2,12 @@
 // Never reads the browser, guesses replacement IDs, or dispatches input.
 const layers = new Set(['dialog', 'alertdialog', 'menu', 'panel', 'listbox'])
 const empty = Object.freeze([])
+function copyRow(row) {
+  const copy = { ...row }
+  if (row.choices)
+    copy.choices = Object.freeze(row.choices.map(choice => Object.freeze({ ...choice })))
+  return Object.freeze(copy)
+}
 
 export class QueView {
   #worker
@@ -68,7 +74,7 @@ export class QueView {
         this.#document = c.document
         this.#revision = c.revision
         this.#order = c.nodes.map((n) => n.id)
-        for (const n of c.nodes) this.#index.set(n.id, Object.freeze({ ...n }))
+        for (const n of c.nodes) this.#index.set(n.id, copyRow(n))
         continue
       }
       // A "row" lookup can echo already indexed rows without a new revision.
@@ -95,7 +101,7 @@ export class QueView {
         if (n.role === 'dialog' || n.role === 'alertdialog') this.#dialog = true
         if (n.role === 'cell' && this.#index.has(n.id)) this.#changedCells.add(n.id)
         if (!c.splice && !this.#index.has(n.id)) this.#order.push(n.id)
-        this.#index.set(n.id, Object.freeze({ ...n }))
+        this.#index.set(n.id, copyRow(n))
       }
       if (c.splice) {
         const [offset, count, ids] = c.splice

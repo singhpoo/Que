@@ -84,6 +84,8 @@ pub struct Events {
 // process are shared. Events and held steps stay with the originating context.
 pub struct Pipe {
     pub next_ref: Option<u64>,
+    // None is off. An empty list matches any native dropdown.
+    pub choices: Option<Vec<String>>,
     pub starting_context: Option<String>,
     pub stride: u64,
     pub workflow: crate::workflow::Options,
@@ -369,6 +371,7 @@ impl Pipe {
         });
         Ok(Self {
             next_ref: None,
+            choices: None,
             starting_context: None,
             stride: 1,
             workflow,
@@ -388,6 +391,7 @@ impl Pipe {
     pub fn worker(&self, worker: usize, count: usize) -> Self {
         Self {
             next_ref: Some(worker as u64),
+            choices: self.choices.clone(),
             starting_context: None,
             stride: count as u64,
             workflow: Default::default(),

@@ -17,6 +17,20 @@ def page(body):
 
 
 class Client(unittest.IsolatedAsyncioTestCase):
+    async def test_optional_dropdown_previews_survive_worker_reset(self):
+        with self.assertRaises(ValueError):
+            AsyncBrowser(choices="true")
+        async with AsyncBrowser(1, offline=True, choices=True, changes=True) as browser:
+            for i in range(2):
+                if i:
+                    await browser.run(0, "reset")
+                reply = await browser.run(0, page(
+                    f'<select aria-label="Plan"><option>A</option><option>B{i}</option></select>'))
+                row = next(n for n in reply["changes"][0]["nodes"] if n["name"] == "Plan")
+                self.assertEqual(row["choices"], [{"label": "A", "selected": True}, {"label": f"B{i}"}])
+                self.assertNotIn("nextChoice", row)
+                self.assertEqual(reply["sentInputs"], 0)
+
     async def test_metrics_are_optional_and_scoped_to_each_reply(self):
         with self.assertRaises(ValueError):
             AsyncBrowser(metrics="true")

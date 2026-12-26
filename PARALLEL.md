@@ -6,6 +6,8 @@ The [Node and TypeScript client](NODE.md) and [Python client](que.py) both use t
 
 ## Run the example
 
+For agents that inspect booking forms, `AsyncBrowser(4, changes=True, choices=["Service", "Slot"])` includes [native dropdown previews](CONTROLS.md#preview-dropdowns-in-the-first-view) on matching rows. All workers share the name filter. Each worker retains its own references and observations across commands. A reset clears the observed page and keeps the filter.
+
 Set `CHROMIUM_PATH` to the absolute path of a **headless shell**. Use Python 3.11 or later. The [async client](que.py) uses only the standard library. From this package directory, run
 
 ```sh

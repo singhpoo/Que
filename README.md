@@ -175,6 +175,12 @@ python3 examples/parallel_orders.py
 
 The [Node example](examples/orders.mjs) and [parallel Python example](examples/parallel_orders.py) approve one copy of order A17 and leave the other in draft. The [Python tests](examples/test_orders.py) also verify the checkbox stays clear while the batch is held.
 
+### Can the agent see dropdown choices before it clicks?
+
+Yes. Use `choices: ['Service', 'Slot']` with the Node client, `choices=['Service', 'Slot']` in Python or `--choices-for Service --choices-for Slot` on the command line. Que includes a [bounded preview](CONTROLS.md#preview-dropdowns-in-the-first-view) in each matching row. If choosing a service changes the available slots, Que can pause before the next input even when the menu itself stays in place.
+
+Try `node examples/appointments.mjs`. The [offline example](examples/appointments.mjs) checks the new slots, discards a queued review click and verifies the final selection. Leave previews off for unrelated pages and request individual lists with `options`.
+
 ### Can I run browser agents in parallel?
 
 Start `bin/que --agent --workers 4` for four independent contexts in one Chromium instance. Que supports 1–16 workers. Each owns its tabs, references and pending steps. A pause in one worker leaves the others free to continue. Send one batch at a time per worker and match responses by worker and request ID. See [parallel sessions](PARALLEL.md).

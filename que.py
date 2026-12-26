@@ -19,7 +19,7 @@ class AsyncBrowser:
     No input, continuation or cancellation is sent automatically.
     """
 
-    def __init__(self, workers=4, *, offline=False, strict=False, metrics=False, changes=False,
+    def __init__(self, workers=4, *, offline=False, strict=False, metrics=False, changes=False, choices=False,
                  pause_window_ms=0, executable=BINARY, chromium=None, stderr=asyncio.subprocess.DEVNULL):
         if type(workers) is not int or not 1 <= workers <= 16:
             raise ValueError("workers must be an integer from 1 to 16")
@@ -31,6 +31,16 @@ class AsyncBrowser:
             self._cmd.append("--strict")
         if changes:
             self._cmd.append("--changes")
+        if choices is True:
+            self._cmd.append("--choices")
+        elif choices is not False:
+            if not isinstance(choices, (list, tuple)) or not 1 <= len(choices) <= 6:
+                raise ValueError("choices must be a bool or 1–6 dropdown names")
+            for name in choices:
+                if (not isinstance(name, str) or not name.strip() or '\0' in name
+                        or len(name.encode("utf-16-le")) > 2400):
+                    raise ValueError("invalid dropdown name")
+                self._cmd.extend(["--choices-for", name])
         if type(pause_window_ms) is not int or not 0 <= pause_window_ms <= 250:
             raise ValueError("pause_window_ms must be an integer from 0 to 250")
         if pause_window_ms:

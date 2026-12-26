@@ -108,6 +108,38 @@ To choose Deluxe, send `select 8 "Deluxe"` and verify the resulting state. Selec
 - Each reply contains at most 20 choices. If `next` is a number, pass it back in `options 8 from 20` using the actual returned number. More results exist when `next` is non-null. Restart from the beginning if the list changes.
 - Use `options 8 contains "del"` for a case-insensitive substring in the label. Repeat that filter on subsequent pages. Labels longer than 240 UTF-16 code units have `clipped` set. Group names are limited to 120. Never select by a clipped prefix.
 
+### Preview dropdowns in the first view
+
+When a task depends on a few menus, include their choices in the initial view and subsequent changes. No separate query is needed for the preview.
+
+```sh
+bin/que --agent --choices-for Service --choices-for Slot
+```
+
+Pass one to six exact accessible names. Use `--choices` to include the first six eligible menus regardless of name. The default keeps previews off. Que considers the first six matching, visible, enabled, native single-select dropdowns in index order. Custom menus, multiple selection and expanded list controls still need separate inspection.
+
+For example, choosing a service can update a list in place. The original rows might be
+
+```text
+1 combobox choices=["Choose","Consultation"] picked=0 value="Choose":Service
+2 combobox choices=["Choose a service first"] picked=0 value="Choose a service first":Slot
+```
+
+After `select 1 Consultation;click Review`, the agent receives the changed rows before the click.
+
+```text
++1 combobox choices=same picked=1 value="2":Service
++2 combobox choices=["Morning","Afternoon"] picked=0 value="Morning":Slot
+PAUSE new_ui sent=true remaining=1
+```
+
+- `choices=same` reuses the previously displayed list on that reference. `picked` is a zero-based position in the preview. It is absent when the selected option is outside the preview or no option is selected. Always pass a **label** to `select`. The current field's `value` can be an opaque site identifier.
+- The compact transcript shows plain labels as JSON strings. An option with a group, disabled state or clipped label is a JSON object. Structured rows always contain complete option objects, even when the text says `choices=same`.
+- Each preview includes at most eight options, with a combined label and group budget of 240 UTF-16 units. It scans up to 64 underlying entries including hidden ones. `nextChoice=N` means the preview may be incomplete. Continue with `options 2 from N` using the actual reference and offset, even when the offset is zero. Use `options 2 contains "after"` to search from the beginning.
+- New, relabeled or newly enabled choices in the preview can trigger `new_ui`. A change to the selected position alone does not. Use `full` if you lost the previous list. Check the current menu before relying on choices outside the preview.
+
+Run the [appointment example](examples/appointments.mjs) with `node examples/appointments.mjs`. It verifies the changed options before deciding what to do with the held click.
+
 ### Enter dates and times
 
 `fill` and the fields in `form` handle native date and time inputs. Que validates the value against the input type and its constraints before committing it. Invalid dates, step mismatches, and values outside the allowed range pause before that field is edited. Previous form edits remain. Read the resulting field or application receipt before relying on it.
