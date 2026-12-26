@@ -1,4 +1,5 @@
 import {setTimeout as sleep} from 'node:timers/promises'
+import {transitions} from './portal.mjs'
 
 export async function solve(d,{url,code,name}){
   const v=d.mode==='que', p=d.page
@@ -27,7 +28,7 @@ export async function solve(d,{url,code,name}){
   else {await p.goto(url);title=await read('resource',p.getByRole('heading').first())}
   if(!title.includes('Resource group / '+code))throw Error('Wrong resource')
   if(name==='late-blade')await click(p,'Configure')
-  if(['replace-blade','reload-child'].includes(name)){
+  if(transitions.includes(name)){
     const draft=await frame('editor','draft')
     if(v){
       // The old frame may disappear before the click returns. Never replay it.

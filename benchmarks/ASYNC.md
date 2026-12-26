@@ -67,3 +67,37 @@ node benchmarks/interruption.mjs covers 16 4 /path/to/original/que bin/que
 **Loading dialog.** Both builds paused when the new dialog appeared. The harness reviewed the transition and immediately resumed. The original paused a second time with `occluded` in 61 attempts, leaving zero saves. The candidate waited for the cover to clear and saved once in all 64 attempts. This row shows per-worker driver times for successful attempts only. The original had just three successes. The small difference in those times cannot establish a speedup. The pass rates depend on exactly when the browser delivered the updates.
 
 These are scripted driver tests. They do not measure agent reasoning, model tokens or accuracy on third-party sites. The [layout regression cases](../test/layout.test.mjs) also check that a progress dialog gaining a new choice interrupts the held click.
+
+## When an editor reloads or moves to another renderer
+
+[By scenario](published/frame-transitions-cases.csv) · [By worker count and run](published/frame-transitions-workers.csv) · [Control source](https://github.com/singhpoo/Que/commit/2601e56ecfcb450261cd4faf259ce234d83d69dc)
+
+An editor moves between renderers, reloads or disappears with its enclosing panel. The eight local scenarios cover a local frame, a remote frame, a swap in each direction and two nested replacements. The script must refresh once and save the correct resource exactly once. The page records both events independently of the driver.
+
+| Workers | Correct receipts before / after | Confirmed before / after | Confirmed per second before / after | Median after (ms) | p95 after (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 742 / 768 | 622 / 768 | 55.7 / 70.8 | 56.5 | 79.6 |
+| 8 | 760 / 768 | 558 / 768 | 58.7 / 81.0 | 95.5 | 134.5 |
+| 16 | 749 / 768 | 436 / 768 | 41.9 / 74.1 | 199.1 | 355.5 |
+
+Each build ran 2,304 attempts. A confirmed attempt requires correct page receipts, no command error and no unknown delivery. Before the fix, 654 attempts had an uncertain outcome and 53 missed a save. These counts overlap. The new build confirmed all 2,304 with zero duplicates. Total timed work across the groups went from 31.08 to 30.68 seconds. The pooled median went from 95.63 to 95.42 ms and p95 rose from 234.71 to 244.31 ms. The text replies grew from 546,085 to 560,949 tokens. The principal improvement here is reliable delivery accounting.
+
+Chromium can acknowledge the complete click and then discard the frame before the next read. Que now distinguishes that transition from a missing input acknowledgement. It verifies the old frame is absent, its document loader changed, or its renderer session detached while the owning page remained live. A partial press stays uncertain. Only a fresh observation restores the affected view. Multiple workers can read different pages concurrently, and a click in one frame still waits for the enclosing hit checks and the preceding input.
+
+### Repeat the frame test
+
+Point `FRAME_HEADLESS_SHELL` at an isolated Chromium headless shell. Run each group on its own and vary the build order between sets. Use new run names for each set. The transitions suite returns a nonzero exit status for any failed or uncertain trial and saves completed measurements before exiting.
+
+```sh
+QUE_BINARY="$BASELINE" node benchmarks/frames.mjs frames-before transitions 24 2 shared:4 shared:8 shared:16
+node benchmarks/frames.mjs frames-after transitions 24 2 shared:4 shared:8 shared:16
+```
+
+We used control then candidate for set A, and candidate then control for set B. Each set rotated the worker count order over two rounds. Each round ran 24 repetitions of the same eight seeded scenarios at each worker count. The historical 18-case suite remains separate. Group times exclude browser setup, the final event drain and tokenization. Individual times include browser work, client calls and any waits in the script. The sum of overlapping individual times differs from elapsed group time.
+
+`tokens` in each run counts the raw compact text of each recorded Que reply using `o200k_base`. The CSV sums those counters under `text_tokens`. This excludes JSON framing, model tokens, cleanup and any later recovery by the test runner. No model participated.
+
+| Build | Binary SHA-256 |
+| --- | --- |
+| control | `ed9e1faa115fa1e96af86327bbb2d094f8afbf6cccbee4d1e255762e092f98db` |
+| next | `6c59404e756af5acd177c9ea857ac1cc3daf1f75ec23c36f1ed1e2df1dcdeb0a` |

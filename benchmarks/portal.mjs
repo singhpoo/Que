@@ -7,13 +7,18 @@ export const cases = [
   'temporary-mask','replace-blade','reload-child','sibling-review','three-blades',
   'remote-scaled','scaled-chain','cross-site-review'
 ]
+// Kept separate so the original 18-case corpus and its seeds stay fixed.
+export const transitions = [
+  'replace-blade', 'reload-child', 'replace-remote', 'reload-remote',
+  'local-to-remote', 'remote-to-local', 'replace-wrapper', 'replace-nested',
+]
 const css = `<style>
   body{font:15px system-ui;margin:12px;color:#123145} iframe{display:block;width:490px;height:230px;border:5px solid #b4c3cb}
   button,input{font:inherit;padding:6px;margin:4px} output{display:block} section{display:flex;gap:12px}
   .scaled{transform:translate(22px,12px) scale(.78,.86);transform-origin:0 0}
   .cover{position:fixed;inset:0;background:#ffd;z-index:5}
 </style>`
-export async function portal(){
+export async function portal({trackRefresh=false}={}){
   const attempts=new Map()
   const server=createServer(handler), secondary=createServer(handler)
   for(const s of [server,secondary]){
@@ -29,7 +34,8 @@ export async function portal(){
     if(!attempt){res.writeHead(404);res.end();return}
     const {name:k,seed,code}=attempt
     const delay=55+seed%5*23
-    const remote=['cross-site','remote-scaled','cross-site-review'].includes(k)
+    const remote=['cross-site','remote-scaled','cross-site-review','replace-remote','reload-remote','local-to-remote'].includes(k)
+    const replace=['replace-blade','replace-remote','replace-wrapper','replace-nested'].includes(k)
     const url=(path,origin=base)=>origin+'/'+id+'/'+path
     const frame=(name,path,origin,attrs='')=>`<iframe title="${name}" name="${name}" src="${url(path,origin)}" ${attrs}></iframe>`
     const editor=frame('editor','editor',remote?foreign:k==='same-site-port'?other:base,
@@ -50,15 +56,20 @@ export async function portal(){
       if(['remote-nested','remote-wrapper','scaled-chain','three-blades'].includes(k)){
         body=frame('workspace','workspace',k==='remote-wrapper'?foreign:base,'style="width:760px;height:405px"'+(k==='scaled-chain'?' class=scaled':''))
       }
-      if(k==='replace-blade')body=frame('editor','draft')
-      if(k==='reload-child')body=frame('editor','draft')
+      if(transitions.includes(k)){
+        const far=['replace-remote','reload-remote','remote-to-local'].includes(k)
+        body=k==='replace-wrapper'||k==='replace-nested'
+          ?frame('workspace','draft-host',foreign,'class=scaled style="width:720px;height:365px"')
+          :frame('editor','draft',far?foreign:base)
+      }
       html=`<h2>Resource group / ${code}</h2><output id=receipt>Draft</output><section id=panes>${body}</section>
         <script>
         function log(value){navigator.sendBeacon('/${id}/event?value='+encodeURIComponent(value),'')}
         onmessage=({data})=>{
           if(data==='refresh'){
-            if('${k}'==='replace-blade')panes.innerHTML=${JSON.stringify(editor)}
-            else panes.querySelector('iframe').src=${JSON.stringify(url('editor'))}
+            if(${replace})panes.innerHTML=${JSON.stringify(editor)}
+            else panes.querySelector('iframe').src=${JSON.stringify(url('editor',remote?foreign:base))}
+            ${trackRefresh ? "log('refresh')" : ''}
             return
           }
           if(data==='review'){
@@ -69,6 +80,8 @@ export async function portal(){
           receipt.textContent=data==='save-${code}'?'Saved ${code}':'Incorrect'
         }
         </script>`
+    }else if(part==='draft-host'){
+      html=frame('editor','draft',k==='replace-wrapper'?foreign:base)
     }else if(part==='workspace'){
       html='<strong>Workspace</strong>'+ (k==='three-blades'?frame('policy','policy',base,'style="width:600px;height:310px"'):
         k==='remote-nested'?frame('editor','editor',foreign):editor)

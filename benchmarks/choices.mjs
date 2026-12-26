@@ -1,4 +1,4 @@
-// Compare one build with previews enabled or off. Local unsent forms only.
+// Compare native defaults, opt-out and named previews on the same binary.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
@@ -84,6 +84,11 @@ async function attempt(b, kind, i, url) {
     const target = arr.find((v) => !v.disabled && !v.clipped && pattern.test(v.label))
     assert(target)
     const r = accept(await client.select(i, who, target.label))
+    if (b === 'preview' && who === 'Service') {
+      const slot = view.rows.find((n) => n.name === 'Slot')
+      assert.equal(r.reason, 'new_ui')
+      assert.deepEqual(r.feedback.menus.find((m) => m.id === slot.id).choices, ['Choose', '10 am', '2 pm'])
+    }
     if (r.status === 'PAUSE') {
       assert.equal(r.reason, 'new_ui')
       assert.equal(r.remaining, 0)
@@ -93,6 +98,12 @@ async function attempt(b, kind, i, url) {
   const handle = await client.open(i, url)
   const t0 = performance.now()
   accept(handle)
+  if (b === 'preview') {
+    const menus = view.rows.filter((n) => n.role === 'combobox' && n.choices)
+    assert(menus.length > 0 && menus.length <= 6)
+    assert.deepEqual(handle.feedback.menus.map((m) => m.id), menus.map((m) => m.id))
+    for (const m of menus) assert(m.choices.length <= 8)
+  }
   if (kind === 'discover') {
     for (const [name, expect] of [
       ['Service', service],
@@ -133,7 +144,8 @@ try {
       workers,
       metrics: true,
       changes: true,
-      choices: b === 'named' ? names : b === 'preview',
+      // Preview runs must exercise an unconfigured client and binary.
+      ...(b === 'preview' ? {} : { choices: b === 'named' ? names : false }),
       chromium: local('isolated-shell.sh'),
     })
     await group((i) => q[b].open(i, 'data:text/html,Ready'))

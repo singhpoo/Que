@@ -810,7 +810,20 @@
   async function take(full = false, ms = 0, viewport = null, floor = 0) {
     viewport ??= windowed
     next = Math.max(next, floor)
-    if (ms === 'scroll')
+    // A newly committed frame can already have its final URL while its
+    // document is still being parsed. Only the initial frame read waits.
+    if (ms === 'frame') {
+      if (document.readyState === 'loading')
+        await new Promise((resolve) => {
+          const done = () => {
+            clearTimeout(timer)
+            document.removeEventListener('DOMContentLoaded', done)
+            resolve()
+          }
+          const timer = setTimeout(done, 150)
+          document.addEventListener('DOMContentLoaded', done)
+        })
+    } else if (ms === 'scroll')
       await new Promise((resolve) => {
         const stop = () => {
           clearTimeout(timer)

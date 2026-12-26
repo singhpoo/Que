@@ -106,6 +106,8 @@ Inspect the reply before choosing **one** path. These examples assume Review alr
 
 A sent input stays sent. `dispatched` describes the stopping step. A read can return `PAUSE held` with a valid `query` while an earlier batch is pending. A pause with zero remaining steps still needs acknowledgment. `resume` and `replan` recheck the revision. A further change can pause again before any input. Respond to a native dialog separately. Never replay an input whose outcome is uncertain. See [interruption policy](NATIVE.md#interruption-policy).
 
+If a selected child vanishes after a complete click, look for `reason === 'navigation'` and `refresh === 'frame'` in its selected change. `dispatched: true` means Chromium acknowledged the input. Check the receipt before doing anything that could repeat it. Cancel the remaining queue, then issue `frame main` and `frames` separately. A subsequent `cancel_required` refers to the refused continuation only. Its `dispatched: false` says nothing about the original click. See [frame recovery](NATIVE.md#tabs-and-frames).
+
 When a page's own Back button navigates to the worker's internal blank page, `reply.startupBlank === true` identifies the exact history entry. A `navigation` pause keeps any remaining steps on hold. Inspect `full` before `url`, discard the held plan, and check scope before choosing another destination. See [page-driven navigation](WORKFLOW.md#when-an-app-returns-to-the-startup-page).
 
 ### Collect late text in the same pause

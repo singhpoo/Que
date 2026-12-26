@@ -64,6 +64,8 @@ struct View {
     rev: u64,
     rows: Vec<V>,
     initialized: bool,
+    // A delivered refresh invalidates this view until its next snapshot.
+    needs_full: bool,
     folded: HashSet<u64>,
     viewport: bool,
 }
@@ -609,41 +611,55 @@ impl Tab {
         if replacing_document && !fresh {
             return Err("navigation changed during observation".into());
         }
-        if fresh || self.world.is_none() {
-            let ctx = self
-                .cmd(
-                    cdp,
-                    "Page.createIsolatedWorld",
-                    json!({"frameId":frame["id"],"worldName":"que"}),
-                )
-                .await?;
-            let session = if self.route.session.is_empty() {
-                &self.session
-            } else {
-                &self.route.session
-            };
-            let id = ctx["executionContextId"]
-                .as_i64()
-                .ok_or("missing isolated world")?;
-            self.world = Some(cdp.world(session, id, strfield(frame, "id")?)?);
-            let base = cdp.next_ref.unwrap_or(self.view.doc * 1_000_000);
-            let script = format!(
-                "globalThis.firstRef={};globalThis.refStep={};globalThis.queChoices={};{}",
-                base,
-                cdp.stride,
-                json!(cdp.choices),
-                include_str!("surface.js").replace("/* SEMANTICS */", include_str!("semantic.js"))
-            );
+        debug_assert!(self.world.is_none());
+        let ctx = self
+            .cmd(
+                cdp,
+                "Page.createIsolatedWorld",
+                json!({"frameId":frame["id"],"worldName":"que"}),
+            )
+            .await?;
+        let session = if self.route.session.is_empty() {
+            &self.session
+        } else {
+            &self.route.session
+        };
+        let id = ctx["executionContextId"]
+            .as_i64()
+            .ok_or("missing isolated world")?;
+        self.world = Some(cdp.world(session, id, strfield(frame, "id")?)?);
+        let base = cdp.next_ref.unwrap_or(self.view.doc * 1_000_000);
+        let mut script = format!(
+            "globalThis.firstRef={};globalThis.refStep={};globalThis.queChoices={};{}",
+            base,
+            cdp.stride,
+            json!(cdp.choices),
+            include_str!("surface.js").replace("/* SEMANTICS */", include_str!("semantic.js"))
+        );
+        let wait = if self.frame.is_some() {
+            r#""frame""#
+        } else {
+            "0"
+        };
+        let first = format!("surface.take(true,{wait},{scope},{floor})");
+        // Chromium can install the reader and deliver the initial rows
+        // in one evaluation. The portable bridge installs a private handle
+        // first and accepts only a separate, structured read request.
+        let packet = if matches!(self.world, Some(pipe::World::Portable(_))) {
             self.eval(cdp, &script, true).await?;
+            self.eval(cdp, &first, true).await
+        } else {
+            script.push_str("\n;");
+            script.push_str(&first);
+            self.eval(cdp, &script, true).await
+        };
+        if packet.is_err() {
+            self.world = None;
+            if let Some(n) = cdp.next_ref.as_mut() {
+                *n += 8192 * cdp.stride;
+            }
+        } else {
             self.loader = loader.to_owned();
-        }
-        let packet = self
-            .eval(cdp, &format!("surface.take(true,0,{scope},{floor})"), true)
-            .await;
-        if packet.is_err()
-            && let Some(n) = cdp.next_ref.as_mut()
-        {
-            *n += 8192 * cdp.stride;
         }
         self.apply(cdp, packet?, mode, fresh)
     }
@@ -893,6 +909,25 @@ impl Tab {
         }
         Ok(true)
     }
+    // Only after Chromium has acknowledged the entire input can a missing
+    // child be reported as a sent input followed by a navigation. A failed
+    // press/release, an absent acknowledgement or any other observation
+    // error stays on the unknown-outcome path. Never issue the input again.
+    async fn after_input(&mut self, c: &mut Pipe, delay: u32, sent: bool) -> Result<V> {
+        match self.observe(c, false, delay).await {
+            Err(e)
+                if sent
+                    && self.frame.is_some()
+                    && !c.has_dialog(&self.session)
+                    && (e.is::<windows::Detached>() || windows::frame_changed(self, c).await) =>
+            {
+                self.world = None;
+                Ok(json!({"reason":"navigation", "refresh":"frame"}))
+            }
+            other => other,
+        }
+    }
+
     // No sleep or additional round trip on the ordinary input path.
     // Only retry an explicitly blocked preflight on the same live reference.
     async fn guarded_input(
@@ -906,7 +941,7 @@ impl Tab {
             .filter(|p| step["kind"] == "click" && p["ref"].is_u64() && p["ref"] == step["ref"]);
         let initial = match self.input(c, step, point).await {
             Ok(sent) => {
-                let mut out = self.observe(c, false, delay).await?;
+                let mut out = self.after_input(c, delay, sent).await?;
                 out["dispatched"] = json!(sent);
                 if !sent {
                     out["alreadySet"] = json!(true);
@@ -1039,7 +1074,7 @@ impl Tab {
                 Ok(did_send) => {
                     sent = did_send;
                     already_set = !sent;
-                    break self.observe(c, false, delay).await?;
+                    break self.after_input(c, delay, sent).await?;
                 }
                 Err(e) if e.is::<Blocked>() => cause = e.to_string(),
                 Err(e)
@@ -1054,7 +1089,7 @@ impl Tab {
                 Err(e) => return Err(e),
             }
         };
-        if old.doc == self.view.doc && old.rev != self.view.rev {
+        if old.doc == self.view.doc && old.rev != self.view.rev && !out["refresh"].is_string() {
             // Include all intermediate removals (e.g. a loading veil) and
             // the final action in one coherent delta relative to the caller.
             let mut delta = old.update(self.view.rows.clone(), ReadMode::Changes, false);

@@ -4,12 +4,12 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
-import { portal, cases } from './portal.mjs'
+import { portal, cases, transitions } from './portal.mjs'
 import { solve } from './solve.mjs'
 
 const local = path => fileURLToPath(new URL(path,import.meta.url))
@@ -19,15 +19,17 @@ const shell = local('./isolated-shell.sh')
 const binary = process.env.QUE_BINARY || local('../bin/que')
 const digest = p => createHash('sha256').update(readFileSync(p)).digest('hex')
 const [name, subset, reps, cycles, ...modes] = process.argv.slice(2)
-if (!/^[a-z0-9-]+$/.test(name) || !['all','remote','depth','skip-remote-scaled'].includes(subset) ||
+if (!/^[a-z0-9-]+$/.test(name) || !['all','remote','depth','skip-remote-scaled','transitions'].includes(subset) ||
     !Number.isInteger(+reps) || +reps<1 || !Number.isInteger(+cycles) || +cycles<1 ||
-    !modes.length || modes.some(m=>!/^(pw|shared|rust):([1-9]|1[0-6])$/.test(m))) {
-  throw Error('Use name all|remote|depth|skip-remote-scaled repeats cycles shared:4 [pw:4 rust:4 ...]')
+    !modes.length || modes.some(m=>!/^(pw|shared|rust):([1-9]|1[0-6])$/.test(m)) ||
+    (subset==='transitions' && modes.some(m=>!m.startsWith('shared:')))) {
+  throw Error('Use name all|remote|depth|skip-remote-scaled|transitions repeats cycles shared:4 [pw:4 rust:4 ...]')
 }
 mkdirSync(local('runs'), {recursive:true})
 const file = local('runs/'+name+'.json')
 if (existsSync(file)) throw Error('Choose a new run label')
-const selected = subset === 'skip-remote-scaled' ? cases.filter(c=>c!=='remote-scaled') :
+const selected = subset === 'transitions' ? transitions :
+  subset === 'skip-remote-scaled' ? cases.filter(c=>c!=='remote-scaled') :
   subset === 'all' ? cases : subset === 'depth' ? ['remote-wrapper'] :
   ['cross-site','remote-nested','remote-wrapper','sandbox','remote-scaled','cross-site-review']
 const rust = modes.some(m=>m.startsWith('rust:')) &&
@@ -38,7 +40,7 @@ const results = {
   receiptTimeoutMs:2000, harness:digest(local('frames.mjs')),
   fixture:digest(local('./portal.mjs')), solver:digest(local('./solve.mjs')), runs:[],
 }
-const site = await portal()
+const site = await portal({trackRefresh:subset==='transitions'})
 const ms = start => +(performance.now()-start).toFixed(3)
 
 async function pool(mode,count) {
@@ -115,7 +117,7 @@ async function run(spec,round) {
   const start=performance.now()
   const {workers,close}=await pool(mode,count)
   const boot=ms(start)
-  const tasks=[], queue=jobs.values(), begin=performance.now()
+  const tasks=[], observations=[], queue=jobs.values(), begin=performance.now()
   let wall,code
   try {
     await Promise.all(workers.map(async(d,worker)=>{
@@ -134,6 +136,7 @@ async function run(spec,round) {
           calls:raw.length,interruptions:raw.filter(r=>r.status==='PAUSE').map(r=>r.reason),
           unconfirmed:raw.some(r=>r.status==='ERROR' || r.dispatched===null)}
         tasks.push(row)
+        if (subset==='transitions') observations.push(raw.map(r=>r.text))
         if (d.mode==='que' && error) {
           if (d.held) await d.send('cancel')
           await d.action('frame main')
@@ -143,9 +146,22 @@ async function run(spec,round) {
     wall=ms(begin)
     await delay(80)
   } finally { code=await close() }
+  if (observations.length) {
+    // Count the measured text after the timed run. Never persist URLs
+    // or transcripts. The array order is still task completion order.
+    const counts=JSON.parse(execFileSync(process.execPath,[local('tokenize.cjs')],{
+      input:JSON.stringify(observations),maxBuffer:16e6,
+    }))
+    if (counts.length!==tasks.length) throw Error('Incomplete token counts')
+    tasks.forEach((t,i)=>t.tokens=counts[i])
+    results.encoding='o200k_base'
+  }
   tasks.sort((a,b)=>a.index-b.index)
   for (const t of tasks) {
-    t.ok= !t.error && t.events.length===1 && t.events[0]==='save-RG'+t.seed
+    // The two beacons can arrive out of order. Require exactly one of
+    // each in the transition suite, even if the end state looks right.
+    t.ok= !t.error && t.events.includes('save-RG'+t.seed) && (subset==='transitions'
+      ? t.events.length===2 && t.events.includes('refresh') : t.events.length===1)
     t.clean=t.ok&&!t.unconfirmed
   }
   const failures=tasks.filter(t=>!t.ok)
@@ -166,3 +182,5 @@ try {
     }
   }
 } finally {site.close()}
+if (subset==='transitions' && results.runs.some(r=>r.exits.some(code=>code!==0) || r.tasks.some(t=>!t.clean)))
+  process.exitCode=1

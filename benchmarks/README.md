@@ -29,6 +29,10 @@ node benchmarks/offer-guards.mjs offers "$BASELINE" bin/que 24
 
 Use `CHROMIUM_PATH` with an isolated headless shell. The script writes `report.json` with binary and script hashes and `pairs.csv` under `benchmarks/runs/offers/`. `before_us` and `after_us` are microseconds. The CSV uses `picked` for an observed page selection, `held` for an unsent second input, `protectedOnResume` for a second verified hold and `identified` for a matching `feedback.changed.target`.
 
+## Concurrent editors
+
+The [iframe transition study](ASYNC.md#when-an-editor-reloads-or-moves-to-another-renderer) checks receipts and delivery separately across 4, 8 and 16 workers. In 2,304 paired scenarios, the number of attempts with exactly one refresh, one correct save and no uncertain action rose from 1,616 to 2,304. Eight workers finished 81 confirmed workflows per second in this setup.
+
 ## Native edits during background updates
 
 [Run the study](native-preflight.mjs) · [144 measurements](published/native-preflight.csv) · [Control source](https://github.com/singhpoo/Que/tree/2f41a0c17a8db858238058a6d14244cef373dd9f)
@@ -144,6 +148,16 @@ node benchmarks/fields.mjs order-guard 12 "$base/bin/que" bin/que
 ```
 
 The [menu benchmark](choices.mjs) runs five tasks on four workers. It rotates three settings on the same build. `explicit` sets `choices: false` and requests choices as needed. `preview` uses the default behavior of previewing up to six menus. `named` previews only matching menus. All three modes search the long list directly. The timing includes opening the page. Tokenization runs afterward with `o200k_base`. The script counts each reply’s compact `text`, including pauses and cancellations. It excludes structured JSON and model reasoning. Choose a multiple of three rounds to balance the order.
+
+We ran 18 rounds on each form, with 72 attempts per cell. All 1,080 attempts passed. The preview client supplied no `choices` option. The test also checked that a change to Service returned the replacement Slot labels in `feedback.menus` before the next action.
+
+| Task | Calls with previews off / default | Median reply tokens off / default / named |
+| --- | ---: | ---: |
+| Read service, time and provider | 4 / 1 | 159 / 81.5 / 81.5 |
+| Select from updated appointment slots | 6 / 5 | 154.5 / 114.5 / 114.5 |
+| Find one filter among six menus | 2 / 1 | 138 / 137.5 / 105 |
+| Review without using a menu | 2 / 2 | 91 / 148.5 / 116 |
+| Search for an entry in a long list | 2 / 2 | 47 / 83 / 47 |
 
 The [field benchmark](fields.mjs) edits a menu, date or range, then queues a simulated order. Twelve cases change the field before the next click. Four cases leave it intact. The page counts orders independently. The candidate must hold every changed order, refuse a blind resume and submit each unchanged order exactly once.
 

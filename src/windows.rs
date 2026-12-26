@@ -38,7 +38,19 @@ struct Entry {
     frame: V,
 }
 
+#[derive(Debug)]
+pub(super) struct Detached;
+impl std::fmt::Display for Detached {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("frame detached, switch to frame main")
+    }
+}
+impl std::error::Error for Detached {}
+
 pub(super) fn frame<'a>(tree: &'a V, selected: Option<&str>) -> Result<&'a V> {
+    if !tree["frame"]["id"].is_string() {
+        return Err("frame tree unavailable".into());
+    }
     let Some(selected) = selected else {
         return Ok(&tree["frame"]);
     };
@@ -46,7 +58,37 @@ pub(super) fn frame<'a>(tree: &'a V, selected: Option<&str>) -> Result<&'a V> {
         .into_iter()
         .find(|(n, _)| n["frame"]["id"] == selected)
         .map(|(n, _)| &n["frame"])
-        .ok_or("frame detached, switch to frame main".into())
+        .ok_or(Detached.into())
+}
+
+// A child renderer can disappear while its parent stays live. Confirm
+// loss of the previously verified route or replacement of its loader.
+// An arbitrary protocol error or loss of the browser is insufficient.
+pub(super) async fn frame_changed(tab: &Tab, c: &Pipe) -> bool {
+    let Some(id) = tab.frame.as_deref() else {
+        return false;
+    };
+    let session = &tab.route.session;
+    if session.is_empty() || tab.loader.is_empty() || !c.owns_live_session(&tab.session) {
+        return false;
+    }
+    if c.owns_live_session(session)
+        && let Ok(tree) = c.send(session, "Page.getFrameTree", json!({})).await
+    {
+        return match frame(&tree["frameTree"], Some(id)) {
+            Ok(f) => f["loaderId"]
+                .as_str()
+                .is_some_and(|loader| !loader.is_empty() && loader != tab.loader),
+            Err(e) => e.is::<Detached>(),
+        };
+    }
+    // A detached OOPIF session can cancel its pending reads. Verify the
+    // owning page independently before reporting the frame transition.
+    session != &tab.session
+        && !c.owns_live_session(session)
+        && c.send(&tab.session, "Page.getFrameTree", json!({}))
+            .await
+            .is_ok_and(|t| t["frameTree"]["frame"]["id"] == tab.target_id)
 }
 
 pub(super) async fn translate(tab: &Tab, c: &mut Pipe, args: &mut V) -> Result<Option<V>> {
@@ -184,7 +226,9 @@ pub(super) struct Manager {
 // Returning to a known context yields just its changes. A document
 // replacement invalidates the saved references and requires a fresh view.
 async fn activate(tab: &mut Tab, c: &mut Pipe) -> Result<V> {
-    let mut view = tab.read(c, !tab.view.initialized).await?;
+    let mut view = tab
+        .read(c, !tab.view.initialized || tab.view.needs_full)
+        .await?;
     if view["refresh"].is_string() {
         view = tab.read(c, true).await?;
     }

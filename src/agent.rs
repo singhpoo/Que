@@ -532,7 +532,6 @@ pub(super) struct Agent {
     notes: notes::Notes,
     next_context: u64,
     pending: Option<Held>,
-    need_full: bool,
     cancel_only: bool,
     pub(super) clip: V,
     options: SessionOptions,
@@ -643,6 +642,15 @@ fn source(tab: &Tab, key: u64) -> V {
     stamp
 }
 
+// A frame or tab can be parked between a refresh notice and the next
+// full observation. Invalidate only that document's delivered baseline.
+fn delivered(tabs: &mut Tabs, key: u64, delta: &V) {
+    let refresh = delta["refresh"].is_string();
+    if refresh || delta["nodes"].is_array() {
+        tabs.get_mut(&key).unwrap().view.needs_full = refresh;
+    }
+}
+
 impl Agent {
     fn identify(&mut self, view: &mut View) {
         if view.context == 0 {
@@ -681,6 +689,7 @@ impl Agent {
         src: &str,
     ) -> Result<V> {
         let mut batch = parse(src)?;
+        let held_document = self.pending.as_ref().map(|p| p.doc);
         #[cfg(feature = "diagnostics")]
         if self.benchmark
             && batch.iter().any(|s| {
@@ -792,10 +801,7 @@ impl Agent {
             if !message.is_empty() {
                 lines.push(message);
             }
-            if change["nodes"].is_array() {
-                self.need_full = false;
-            }
-            self.need_full |= change["refresh"].is_string();
+            delivered(tabs, self.windows.active.unwrap_or(key), &change);
             lines.record(&change);
             if let Some(r) = change["reason"].as_str() {
                 reason = r.to_owned();
@@ -807,7 +813,7 @@ impl Agent {
             }
             let q = json!({"op":"dialog","accept":first=="accept","text":batch[0]["text"]});
             let r = send(c, tabs, key, q).await?;
-            self.need_full |= r["refresh"].is_string();
+            delivered(tabs, key, &r);
             lines.record(&r);
             reason = r["reason"].as_str().unwrap_or("dialog_handled").to_owned();
             if let Some(held) = self.pending.take() {
@@ -822,12 +828,14 @@ impl Agent {
             batch.clear();
         } else if resuming && self.cancel_only {
             reason = "cancel_required".to_owned();
-            dispatched = V::Null;
+            // This control request was refused before any input. Keep the
+            // original reply's delivery status separate from this one.
+            dispatched = V::Bool(false);
             batch.clear();
         } else if resuming {
             let held = self.pending.as_ref().ok_or("nothing paused")?;
             let (doc, rev) = (held.doc, held.rev);
-            if self.need_full {
+            if tabs[&key].view.needs_full {
                 return Err("cancel and request full after navigation".into());
             }
             let mut probe = json!({"op":"observe"});
@@ -846,7 +854,7 @@ impl Agent {
             }
             if r["document"] != doc || r["revision"] != rev || r["reason"].is_string() {
                 lines.record(&r);
-                self.need_full |= r["refresh"].is_string();
+                delivered(tabs, key, &r);
                 if r["unconfirmed"].is_u64() || r["reason"] == "value_unconfirmed" {
                     self.cancel_only = true;
                     unconfirmed = r["unconfirmed"].as_u64();
@@ -898,7 +906,11 @@ impl Agent {
             // Check for changes that arrived during the caller's decision. Input
             // still revalidates the revision immediately before dispatch.
             let mut point = None;
-            if executed == 0 && input && !resuming && tabs[&key].view.initialized && !self.need_full
+            if executed == 0
+                && input
+                && !resuming
+                && tabs[&key].view.initialized
+                && !tabs[&key].view.needs_full
             {
                 let aim = plan::click(&tabs[&key], &s);
                 let mut prior = send(c, tabs, key, json!({"op":"observe","aim":aim})).await?;
@@ -909,7 +921,7 @@ impl Agent {
                 if let Some(cause) = prior["reason"].as_str()
                     && !tabs[&key].permits_remount(&s, &prior)
                 {
-                    self.need_full |= prior["refresh"].is_string();
+                    delivered(tabs, key, &prior);
                     reason = cause.to_owned();
                     break;
                 }
@@ -924,7 +936,7 @@ impl Agent {
             if !matches!(
                 k.as_str(),
                 "open" | "observe" | "full" | "image" | "viewport"
-            ) && (!v.initialized || self.need_full)
+            ) && (!v.initialized || v.needs_full)
             {
                 reason = "full_required".into();
                 break;
@@ -1012,7 +1024,7 @@ impl Agent {
                 }
                 "open" => json!({"op":"navigate","url":s["url"],"dom":s["dom"]==true}),
                 "observe" | "full" => {
-                    json!({"op":"observe","full":k=="full"||!v.initialized||self.need_full,"viewport":if k=="full" {Some(false)} else {None}})
+                    json!({"op":"observe","full":k=="full"||!v.initialized || v.needs_full,"viewport":if k=="full" {Some(false)} else {None}})
                 }
                 "image" => {
                     json!({"op":"capture","ref":s["ref"],"clip":s.get("clip").unwrap_or(&self.clip)})
@@ -1048,7 +1060,7 @@ impl Agent {
                         dispatched = V::Null;
                         reason = msg;
                         if let Ok(delta) = send(c, tabs, key, json!({"op":"observe"})).await {
-                            self.need_full |= delta["refresh"].is_string();
+                            delivered(tabs, key, &delta);
                             lines.record(&delta);
                         }
                         break;
@@ -1083,7 +1095,7 @@ impl Agent {
                         dispatched = V::Null;
                         reason = "outcome_unknown".into();
                         batch.clear();
-                        self.need_full = true;
+                        tabs.get_mut(&key).unwrap().view.needs_full = true;
                     }
                     break;
                 }
@@ -1113,7 +1125,7 @@ impl Agent {
             if matches!(k.as_str(), "open" | "back" | "forward" | "reload") && r["reason"].is_null()
             {
                 let diverted = r["history_changed"] == true;
-                self.need_full = true;
+                tabs.get_mut(&key).unwrap().view.needs_full = true;
                 r = send(
                     c,
                     tabs,
@@ -1189,7 +1201,7 @@ impl Agent {
             {
                 // The click already happened. Do not offer to replay it.
                 self.cancel_only = true;
-                self.need_full = true;
+                tabs.get_mut(&key).unwrap().view.needs_full = true;
                 r["reason"] = json!("post_click_unavailable");
             }
             if let Some(spec) = s.get("expected_ui")
@@ -1224,10 +1236,7 @@ impl Agent {
                     }
                 }
             }
-            if r["nodes"].is_array() {
-                self.need_full = false;
-            }
-            self.need_full |= r["refresh"].is_string();
+            delivered(tabs, key, &r);
             if k == "expect" {
                 let start = Instant::now();
                 while r["reason"].is_null()
@@ -1242,7 +1251,7 @@ impl Agent {
                     // Let the renderer wake on mutation. The bounded timeout
                     // covers property changes that have no DOM event.
                     r = send(c, tabs, key, json!({"op":"observe","wait":80})).await?;
-                    self.need_full |= r["refresh"].is_string();
+                    delivered(tabs, key, &r);
                     lines.record(&r);
                 }
                 if !reason.is_empty() {
@@ -1255,7 +1264,7 @@ impl Agent {
                 reason = "focus_lost".to_owned();
                 let delta = send(c, tabs, key, json!({"op":"observe"})).await?;
                 lines.record(&delta);
-                self.need_full |= delta["refresh"].is_string();
+                delivered(tabs, key, &delta);
                 break;
             }
             if matches!(k.as_str(), "check" | "uncheck")
@@ -1317,7 +1326,7 @@ impl Agent {
             && !batch.is_empty()
             && self.pending.is_none()
             && !self.cancel_only
-            && !self.need_full
+            && !tabs[&key].view.needs_full
             && mismatch.is_none()
             && tabs[&key].frame.is_none()
         {
@@ -1325,7 +1334,7 @@ impl Agent {
                 "first_change":true, "ms":self.options.pause_window}});
             match send(c, tabs, key, read).await {
                 Ok(delta) => {
-                    self.need_full |= delta["refresh"].is_string();
+                    delivered(tabs, key, &delta);
                     if let Some(cause) = delta["reason"].as_str() {
                         reason = cause.to_owned();
                     }
@@ -1334,7 +1343,7 @@ impl Agent {
                 }
                 Err(_) => {
                     self.cancel_only = true;
-                    self.need_full = true;
+                    tabs.get_mut(&key).unwrap().view.needs_full = true;
                     reason = "observation_unavailable".into();
                 }
             }
@@ -1347,6 +1356,15 @@ impl Agent {
                 steps: batch,
                 bindings,
             });
+        }
+        // A fresh snapshot repairs the observation, never the authorization
+        // of a queued command from a different document. This also covers
+        // navigation during a held inspection or while answering a dialog.
+        if self.pending.is_some() {
+            let view = &tabs[&self.windows.active.unwrap_or(key)].view;
+            if view.needs_full || held_document.is_some_and(|doc| doc != view.doc) {
+                self.cancel_only = true;
+            }
         }
         let left = self.pending.as_ref().map(|p| p.steps.len()).unwrap_or(0);
         if self.pending.is_some() && reason.is_empty() {
@@ -1403,7 +1421,7 @@ impl Agent {
         let active = self.windows.active.unwrap_or(key);
         let current = tabs
             .get_mut(&active)
-            .filter(|t| t.view.initialized && !self.need_full);
+            .filter(|t| t.view.initialized && !t.view.needs_full);
         let view = if let Some(tab) = current {
             self.identify(&mut tab.view);
             if self.options.return_changes {
