@@ -6,9 +6,17 @@ The scripted benchmarks run on a common Chromium headless shell. They measure dr
 
 ## Que and Playwright Rust
 
-Download the [December 26 follow-up](que-rust-followup.html) and open it locally. Switch between Que `09c10ba` and `0dc5b13`, change the Playwright read policy, filter 78 tests or export per-trial measurements. Each revision has its own paired run. The [original report](que-vs-playwright-rust.html) retains the additional audit and diagnostic results.
+Download the [December 26 follow-up](que-rust-followup.html) and open it locally. Switch among four Que builds, change the Playwright read policy, filter 78 tests or export individual trials. Each revision has its own paired run. The [original report](que-vs-playwright-rust.html) retains the additional audit and diagnostic results.
 
-In the updated run, Que passed 630/630 and Playwright Rust passed 603/630 with targeted reads. On those 603 shared passes Que took 49.21 seconds summed across trials and Rust took 96.31 seconds. Rust returned fewer tokens with targeted reads. When both had to return an updated view at each decision point, Que returned fewer tokens. See the [Rust comparison guide](rust/README.md) for the observation policies and the [interruption benchmark](ASYNC.md#modal-and-loading-dialog-follow-up) for the before-and-after Que comparison.
+With Que `55f5ea2`, the default behavior passed all 630 trials. The token comparison depends on how much the script asks Playwright to return. Time and token totals below use only trials both drivers passed, within each policy.
+
+| Playwright read policy | Que passed | Rust passed | Que time | Rust time | Que observation tokens | Rust observation tokens |
+|---|---:|---:|---:|---:|---:|---:|
+| Targeted | 630/630 | 602/630 | 48.80 s | 94.56 s | 104,327 | 80,408 |
+| Scoped snapshot | 372/372 | 369/372 | 35.29 s | 65.27 s | 59,071 | 128,358 |
+| Full snapshot | 450/450 | 447/450 | 41.86 s | 75.17 s | 75,846 | 402,235 |
+
+The scoped and full runs cover fewer tasks. Que used its usual initial view and changes with dropdown previews off. The same Rust binding scored 602 to 605 of 630 across the four targeted runs. The largest source of misses was a scaled cross-site frame. See the [Rust comparison guide](rust/README.md) for the policies and the [interruption benchmark](ASYNC.md#modal-and-loading-dialog-follow-up) for the earlier dialog results.
 
 ## Run locally
 
@@ -72,6 +80,21 @@ node benchmarks/history.mjs history-four 24 4 "$base/bin/que" bin/que
 ```
 
 The harness checks for exactly one navigation command per move in Chromium's command trace. An `outcome_unknown` counts as a failure even if a later read confirms the right page. The harness checks that page before proceeding and never retries the move. See `benchmarks/runs/<name>/report.json` for worker outcomes, elapsed times, read errors and binary hashes. Compare timings only for pairs where both builds completed the same work.
+
+### Native menus and changed fields
+
+These are two independent checks on local forms. Neither sends data to a site. Run from the repository root with `FRAME_HEADLESS_SHELL` set as above. Use `0dc5b13` for the older binary as in the history example.
+
+```sh
+node benchmarks/choices.mjs menu-preview 18 bin/que
+node benchmarks/fields.mjs order-guard 12 "$base/bin/que" bin/que
+```
+
+The [menu benchmark](choices.mjs) runs five tasks on four workers. It rotates three settings on the same build. The default requests choices as needed. `choices: true` previews up to six menus. A fixed list of names previews only matching menus. All three modes search the long list directly. The timing includes opening the page. Tokenization runs afterward with `o200k_base`. The script counts every browser reply, including pauses and cancellations. Choose a multiple of three rounds to balance the order.
+
+The [field benchmark](fields.mjs) edits a menu, date or range, then queues a simulated order. Twelve cases change the field before the next click. Four cases leave it intact. The page counts orders independently. The candidate must hold every changed order, refuse a blind resume and submit each unchanged order exactly once.
+
+Both scripts write results and binary hashes under `benchmarks/runs/<name>/report.json`. Use the [form examples](../examples/appointments.mjs) to try the menu workflow in a single session.
 
 ## Optional live websites
 

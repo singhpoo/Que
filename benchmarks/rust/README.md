@@ -1,6 +1,6 @@
 # Compare Que and Playwright Rust
 
-The [offline report](../que-rust-followup.html) compares two releases, includes three Playwright read policies and exports individual trials. Open the downloaded file in a browser to use the filters.
+The [offline report](../que-rust-followup.html) compares four Que builds with Playwright Rust, includes three Playwright read policies and exports individual trials. Open the downloaded file in a browser to use the filters. Que runs with dropdown previews off. The [form checks](../README.md#native-menus-and-changed-fields) measure that setting separately.
 
 All commands run from the Que repository root. The Rust programs use the `playwright-rs` 0.20.1 binding and the local Playwright Node driver pinned by this checkout. Que uses its native browser connection. The benchmark harness runs the same Chromium headless shell for both. The Rust package is separate from Que's runtime dependencies.
 
