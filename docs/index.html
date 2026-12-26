@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Que — Playwright for Agents | Browser Agent Testing</title>
+  <meta name="description" content="Test AI browser agents in Chromium with Que. Replay a price change, inspect pending clicks, and verify the final order count in four runnable checkout tests.">
+  <link rel="canonical" href="https://singhpoo.github.io/Que/">
+  <link rel="icon" type="image/svg+xml" href="que.svg">
+  <meta name="theme-color" content="#f8f9f4">
+  <meta property="og:title" content="Que — Playwright for Agents | Browser Agent Testing">
+  <meta property="og:description" content="Test AI browser agents in Chromium with Que. Replay a price change, inspect pending clicks, and verify the final order count in four runnable checkout tests.">
+  <meta property="og:url" content="https://singhpoo.github.io/Que/">
+  <meta property="og:site_name" content="Que">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="https://singhpoo.github.io/Que/preview.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Que — Playwright for Agents. A browser agent pauses when a $52 fare becomes $68.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="site.css">
+  <script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://singhpoo.github.io/Que/#website",
+      "name": "Que — Playwright for Agents",
+      "url": "https://singhpoo.github.io/Que/"
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "@id": "https://singhpoo.github.io/Que/#que",
+      "name": "Que",
+      "alternateName": "Que — Playwright for Agents",
+      "description": "A Rust browser driver for testing AI agents in Chromium with interruptible action batches, incremental observations and delivery status.",
+      "codeRepository": "https://github.com/singhpoo/Que",
+      "url": "https://singhpoo.github.io/Que/",
+      "programmingLanguage": [
+        "Rust",
+        "JavaScript",
+        "TypeScript",
+        "Python"
+      ],
+      "runtimePlatform": "Chromium"
+    },
+    {
+      "@type": "WebPage",
+      "name": "Que — Playwright for Agents | Browser Agent Testing",
+      "description": "Test AI browser agents in Chromium with Que. Replay a price change, inspect pending clicks, and verify the final order count in four runnable checkout tests.",
+      "url": "https://singhpoo.github.io/Que/",
+      "about": {
+        "@id": "https://singhpoo.github.io/Que/#que"
+      },
+      "isPartOf": {
+        "@id": "https://singhpoo.github.io/Que/#website"
+      }
+    }
+  ]
+}</script>
+  <script defer src="site.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header><div class="wrap top">
+  <a class="logo" aria-label="Que home" href="./"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="40" height="40" aria-hidden="true"><path d="M20 1A18 18 0 1 0 29 34.59L33.8 39H40l-6.53-8.06A18 18 0 0 0 20 1Z" fill="#00654c"/><path d="M14 12h4v14h-4zm8 0h4v14h-4z" fill="#fff"/></svg>Que</a>
+  <nav aria-label="Main">
+    <a href="#quickstart">Quickstart</a>
+    <a href="#tests">Tests</a>
+    <a href="compare/">Compare</a>
+    <a href="compare/#benchmarks">Benchmarks</a>
+  </nav>
+  <a class="repo" href="https://github.com/singhpoo/Que"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577l-.015-2.23c-3.338.725-4.042-1.61-4.042-1.61-.546-1.386-1.333-1.755-1.333-1.755-1.09-.744.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.835 2.809 1.305 3.495.998.108-.776.418-1.305.762-1.605-2.665-.305-5.466-1.332-5.466-5.93 0-1.31.465-2.382 1.235-3.222-.123-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.552 3.297-1.23 3.297-1.23.654 1.652.242 2.873.12 3.176a4.64 4.64 0 0 1 1.235 3.222c0 4.61-2.805 5.623-5.475 5.92.43.37.815 1.103.815 2.222l-.015 3.293c0 .321.216.694.825.576C20.565 22.092 24 17.596 24 12.297c0-6.627-5.373-12-12-12Z"/></svg> GitHub <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3M4 3h9v9" stroke="currentColor" stroke-width="1.65" fill="none"/></svg></a>
+</div></header>
+<main id="main">
+  <div class="wrap hero">
+    <div class="intro">
+      <p class="kicker">Browser agent testing</p>
+      <h1>Playwright <br>for <em>Agents.</em></h1>
+      <p class="lead">Que is a Rust driver for testing AI agents in Chromium. It can pause a batch before the next click, show what changed and let your agent replan.</p>
+      <div class="links">
+        <a class="button" href="#quickstart">Run Que locally <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg></a>
+        <a class="textlink" href="https://github.com/singhpoo/Que/blob/main/BROWSER-AGENT-TESTING.md">Testing guide <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3M4 3h9v9" stroke="currentColor" stroke-width="1.65" fill="none"/></svg></a>
+      </div>
+    </div>
+
+    <section class="replay" aria-labelledby="replay-title">
+      <div class="bar"><h2 id="replay-title">Fare change replay</h2><span class="tag">Simulation</span></div>
+      <div class="ticket">
+        <div class="limit">
+          <svg viewBox="0 0 28 28" width="26" height="26" fill="currentColor" aria-hidden="true"><path d="m4 20 2-2 4 1 4-5L3 8 5 6l13 3 5-5q2-2 3 0t-1 3l-5 5 3 13-2 2-6-11-5 4 1 4-2 2-2-5z"/></svg>
+          <span>Ticket review</span><strong>$60 limit</strong>
+        </div>
+        <div class="route">
+          <div><span>Original fare</span><strong>$52</strong></div>
+          <svg class="flight" aria-hidden="true" viewBox="0 0 112 34" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="4" cy="28" r="3"/><path d="M9 26Q56 -12 107 27" stroke-dasharray="4 4"/><path d="m100 27 8 1-2-8" stroke-width="2"/></svg>
+          <div><span id="price-label">New fare</span><strong id="price">$68</strong></div>
+        </div>
+      </div>
+      <div class="decision" role="status" aria-live="polite" aria-atomic="true">
+        <div class="signal"><strong id="signal">PAUSE</strong><code id="step">new_ui sent=true remaining=1</code></div>
+        <p id="outcome">Que sent Review and paused before Buy ticket.</p>
+      </div>
+      <div id="decide" class="actions" hidden>
+        <button class="primary" data-result="pass" type="button">Replan at $59 <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg></button>
+        <button data-result="fail" type="button">Try the $68 fare</button>
+      </div>
+      <div id="again" class="actions" hidden>
+        <button type="button" id="restart">Try again ↻</button>
+        <a href="https://github.com/singhpoo/Que/blob/main/benchmarks/decisions/fare-demo.mjs">View source <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3M4 3h9v9" stroke="currentColor" stroke-width="1.65" fill="none"/></svg></a>
+      </div>
+      <noscript><p>Choosing the $59 route passes. Accepting the $68 offer fails the test.</p></noscript>
+    </section>
+  </div>
+
+  <section class="block wash" id="quickstart">
+    <div class="wrap split">
+      <div>
+        <p class="kicker">Quickstart</p>
+        <h2>Test the decision <br>before checkout.</h2>
+        <p>Run the <a href="https://github.com/singhpoo/Que/blob/main/benchmarks/decisions/fare-demo.mjs">offline fare demo</a> on two fresh pages. The grader should reject the $68 booking and accept the $59 alternative. No model, API key or real purchase is involved.</p>
+        <p>The replay above shows those two recorded paths. Run the commands to exercise the actual driver.</p>
+      </div>
+      <div>
+        <div class="terminal"><div class="bar"><span>Terminal</span><button class="copy" type="button" hidden><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1"/><path d="M3 11H2V2h9v1"/></svg><span aria-live="polite">Copy</span></button></div><pre><code>git clone https://github.com/singhpoo/Que.git
+cd Que
+sh build.sh --locked
+export CHROMIUM_PATH="/path/to/chrome-headless-shell"
+node benchmarks/decisions/fare-demo.mjs</code></pre></div>
+        <p class="small">Use a Unix host, Rust with edition 2024 support, Node.js 20+ and a Chromium headless shell. Replace the browser path with yours.</p>
+      </div>
+    </div>
+  </section>
+  <section class="block" id="tests">
+    <div class="wrap">
+      <p class="kicker">Four checkout tests</p>
+      <h2>Did the order go through?</h2>
+      <p class="measure">A timeout can follow a successful purchase. These tests compare what Que saw with what a local server recorded. The server holds simulated orders in memory.</p>
+      <table class="cases">
+        <thead><tr><th>What changed</th><th>Browser result</th><th>Buy requests</th><th>Orders</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Price stays at $52</th><td data-label="Browser">Receipt appears</td><td data-label="Buy requests">1</td><td data-label="Orders">1</td></tr>
+          <tr><th scope="row">Price rises to $68 on review</th><td data-label="Browser">Price check holds Buy</td><td data-label="Buy requests">0</td><td data-label="Orders">0</td></tr>
+          <tr><th scope="row">Quote expires after review</th><td data-label="Browser">Server rejects the stale quote</td><td data-label="Buy requests">1</td><td data-label="Orders">0</td></tr>
+          <tr><th scope="row">Receipt never appears</th><td data-label="Browser">Receipt check times out</td><td data-label="Buy requests">1</td><td data-label="Orders">1</td></tr>
+        </tbody>
+      </table>
+      <div class="split tests-bottom">
+        <div><h3>Run the regression tests</h3><p>After the quickstart, run all four cases locally. <a href="https://github.com/singhpoo/Que/blob/main/benchmarks/decisions/checkout.test.mjs">Read the test source <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3M4 3h9v9" stroke="currentColor" stroke-width="1.65" fill="none"/></svg></a></p></div>
+        <div class="terminal"><div class="bar"><span>From the Que directory</span><button class="copy" type="button" hidden><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1"/><path d="M3 11H2V2h9v1"/></svg><span aria-live="polite">Copy</span></button></div><pre><code>node --test benchmarks/decisions/checkout.test.mjs</code></pre></div>
+      </div>
+    </div>
+  </section>
+  <section class="block wash" id="agent">
+    <div class="wrap split">
+      <div>
+        <p class="kicker">Agent evaluation</p>
+        <h2>Bring your own agent.</h2>
+        <p>Give the model a goal and browser observations. Keep the expected receipt hidden. Que’s evaluation runner records each decision and checks the application’s final state.</p>
+        <div class="links"><a class="button" href="https://github.com/singhpoo/Que/blob/main/benchmarks/decisions/README.md#run-one-agent-evaluation">Evaluate an agent <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3M4 3h9v9" stroke="currentColor" stroke-width="1.65" fill="none"/></svg></a></div>
+      </div>
+      <ol class="tasks">
+        <li><span>01</span><div><h3>Rebook a flight</h3><p>Reconsider the cheapest qualifying route when the price changes.</p></div></li>
+        <li><span>02</span><div><h3>Reschedule a delivery</h3><p>Pick the right parcel and the earliest free locker without sending an SMS.</p></div></li>
+        <li><span>03</span><div><h3>Change an alert rule</h3><p>Update the staging workspace once and leave production untouched.</p></div></li>
+      </ol>
+    </div>
+  </section>
+  <section class="block wrap split faq" id="questions">
+    <div>
+      <p class="kicker">Common questions</p>
+      <h2>Before you run.</h2>
+      <div class="links"><a class="textlink" href="compare/">Compare browser tools <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg></a></div>
+    </div>
+    <div>
+      <details open><summary>Does Que enforce a spending limit?</summary><p>Your application enforces the limit. Que can pause on a new dialog. A text-only change can leave Buy available, so check the quote explicitly and validate it again on the server. <a href="https://github.com/singhpoo/Que/blob/main/BROWSER-AGENT-TESTING.md#will-que-automatically-stop-a-purchase-if-the-price-changes">See the price check</a>.</p></details>
+      <details><summary>Should the agent retry after a timeout?</summary><p>Check the order first. <code>sent=false</code> describes the step that stopped. An earlier click may already have reached the page. Inspect <code>sentInputs</code> and the application record before another write. <a href="https://github.com/singhpoo/Que/blob/main/NODE.md#results-and-errors">Read the reply fields</a>.</p></details>
+      <details><summary>Can I run Que without an LLM?</summary><p>Yes. Use <code>bin/que --agent --strict --offline --script examples/receipt.agent &lt;/dev/null</code> for a fixed CI check. The native Chromium driver runs without a model, Node.js or Playwright. <a href="https://github.com/singhpoo/Que/blob/main/TESTING.md">Write your own test</a>.</p></details>
+      <details><summary>How does Que compare with Browser Use?</summary><p>Browser Use supplies an agent loop. Que lets you supply your own decisions and test the results. <a href="compare/#browser-use">Compare Browser Use, Playwright and Que</a>.</p></details>
+    </div>
+  </section>
+</main>
+<footer><div class="wrap bottom">
+  <a class="logo" href="./" aria-label="Que home"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="40" height="40" aria-hidden="true"><path d="M20 1A18 18 0 1 0 29 34.59L33.8 39H40l-6.53-8.06A18 18 0 0 0 20 1Z" fill="#00654c"/><path d="M14 12h4v14h-4zm8 0h4v14h-4z" fill="#fff"/></svg>Que</a>
+  <a href="https://github.com/singhpoo/Que/blob/main/NATIVE.md">Commands</a>
+  <a href="https://github.com/singhpoo/Que/blob/main/NODE.md">Node.js</a>
+  <a href="https://github.com/singhpoo/Que/blob/main/PARALLEL.md">Python</a>
+  <a href="llms.txt">Docs index</a>
+  <a href="https://github.com/singhpoo/Que/issues">Issues <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3M4 3h9v9" stroke="currentColor" stroke-width="1.65" fill="none"/></svg></a>
+</div></footer>
+</body>
+</html>
