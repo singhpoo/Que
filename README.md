@@ -74,6 +74,20 @@ Each run records commands, observations, timing and a pass or fail in `report.js
 
 [Compare Que, Browser Use, Playwright and playwright-rust](https://singhpoo.github.io/Que/compare/) or [look up a Playwright operation](PLAYWRIGHT-COVERAGE.md).
 
+## Que vs Rustwright
+
+Both use Rust and connect directly to Chromium. Both can give an agent a compact view with element references. The difference is easiest to see during a multi-step edit.
+
+| When the agent… | Que | [Skyvern Rustwright](https://github.com/Skyvern-AI/rustwright) |
+| --- | --- | --- |
+| Knows a workflow in advance | Send a script through the CLI, Node or Python client. Independent reads can share a browser request. Inputs stay ordered. | Use familiar Playwright-style locators in a script. The caller can read just the fields it needs. |
+| Needs a new observation | Start with a view, then apply changed rows. Request a full view, a specific result or an image when needed. | The [native MCP server](https://github.com/Skyvern-AI/rustwright/tree/ab065eca92660dd328564ed074b40d9540b5503d/mcp) returns a fresh view after actions. It also supports scoped snapshots and searches. |
+| Fills a form that opens a review panel | A detected change can pause the batch before the next input. Inspect the change and delivery counters, then resume, cancel or replace the pending actions. | A host can inspect after each individual action or use `browser_fill_form` for sequential edits. In our two-field test it filled both fields before returning the nonblocking review panel. |
+
+A delayed review can appear after either tool has finished. Add an explicit wait at a known decision point. When you filter Que replies for an agent, [preserve menu labels and blocked-input feedback](NODE.md#forward-compact-feedback) before refreshing the view.
+
+[Read the Que and Rustwright comparison](benchmarks/rustwright/README.md) · [Download the offline report](benchmarks/que-vs-rustwright.html)
+
 ## How do I pause and resume a test when unexpected controls appear?
 
 Run the [Edit form](examples/edit.agent) from the repository root with `CHROMIUM_PATH` set. The native driver connects directly to Chromium and runs without Node.js, Playwright or a model.

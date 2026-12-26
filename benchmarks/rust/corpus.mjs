@@ -2,7 +2,7 @@
 // the same seeded solvers, grading and trial order. Work in a scratch copy
 // so neither the old runner nor its saved scores need to be modified.
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, writeFile, rm, symlink } from 'node:fs/promises'
@@ -11,13 +11,24 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { resolve, join, dirname } from 'node:path'
 
 const [fixtures, output, ...flags] = process.argv.slice(2)
-assert(fixtures && output, 'Use corpus.mjs /path/to/benchmarks new-directory [--smoke]')
+assert(
+  fixtures && output,
+  'Use corpus.mjs /path/to/benchmarks new-directory [--rustwright] [--guarded] [--smoke]',
+)
 const smoke = flags.includes('--smoke')
 const motion = flags.includes('--motion')
-const selected = flags.filter((a) => !['--motion','--smoke'].includes(a))
-const names=['mini','stress','holdout','webgames','iframe','iframe-stress']
-assert(selected.every(s=>names.includes(s)))
-assert(!motion || (selected.length>0 && selected.every(s=>['stress','holdout'].includes(s))))
+const guarded = flags.includes('--guarded')
+const explicitCenter = flags.includes('--explicit-center')
+const python = flags.includes('--rustwright') ? process.env.RUSTWRIGHT_PYTHON || 'python3' : null
+assert(!guarded || python, 'The guarded comparison uses the Rustwright adapter')
+assert(!explicitCenter || guarded, 'Explicit center requires --guarded')
+assert(!(guarded && motion))
+const selected = flags.filter(
+  (a) => !['--motion', '--guarded', '--explicit-center', '--smoke', '--rustwright'].includes(a),
+)
+const names = ['mini', 'stress', 'holdout', 'webgames', 'iframe', 'iframe-stress']
+assert(selected.every((s) => names.includes(s)))
+assert(!motion || (selected.length > 0 && selected.every((s) => ['stress', 'holdout'].includes(s))))
 const base = resolve(fixtures),
   out = resolve(output)
 const project = fileURLToPath(new URL('../../', import.meta.url))
@@ -25,12 +36,24 @@ const shell = join(project, 'benchmarks/isolated-shell.sh')
 const target = resolve(process.env.CARGO_TARGET_DIR || join(project, 'benchmarks/rust/target'))
 const binary = resolve(process.env.QUE_BINARY || join(project, 'bin/que'))
 const cli = join(project, 'node_modules/playwright-core')
-const version = JSON.parse(await readFile(join(cli, 'package.json'))).version
+const identify = () =>
+  JSON.parse(
+    execFileSync(python, [join(project, 'benchmarks/rust/skyvern.py'), '--identify'], {
+      encoding: 'utf8',
+    }),
+  )
+const engine = python ? identify() : null
+const version = engine
+  ? 'rustwright ' + engine.version
+  : JSON.parse(await readFile(join(cli, 'package.json'))).version
 const log = {
   smoke,
   motion,
+  guarded,
+  explicitCenter,
   version,
-  rustBinding: '0.20.1',
+  rustBinding: engine ? version : '0.20.1',
+  ...(engine && { engine }),
   node: process.version,
   original: {},
   adapted: {},
@@ -39,9 +62,9 @@ const log = {
 const hash = (s) => createHash('sha256').update(s).digest('hex')
 const builds = async () => ({
   que: hash(await readFile(binary)),
-  rust: hash(await readFile(join(target, 'release/pw-actions'))),
+  rust: engine ? identify().native : hash(await readFile(join(target, 'release/pw-actions'))),
   adapter: hash(await readFile(new URL('./actions.mjs', import.meta.url))),
-  source: hash(await readFile(new URL('./actions.rs', import.meta.url))),
+  source: hash(await readFile(new URL(engine ? './skyvern.py' : './actions.rs', import.meta.url))),
   runner: hash(await readFile(new URL(import.meta.url))),
   shell: hash(await readFile(shell)),
 })
@@ -81,11 +104,24 @@ await copy('head-to-head/driver.mjs', (text) => {
   assert(!s.includes('chromium.launch'))
   return s
 })
-await copy('head-to-head/run.mjs',text=>{
-  if(!motion)return text
-  let s=change(text,'for (const task of suite) {',"for (const task of ['moving-button']) {")
-  return change(s,"      await d.button('Continue')",
-    "      if (!d.native) await d.page.waitForMotion()\n      await d.button('Continue')")
+await copy('head-to-head/run.mjs', (text) => {
+  if (!motion && !guarded) return text
+  let s = motion
+    ? change(text, 'for (const task of suite) {', "for (const task of ['moving-button']) {")
+    : text
+  if (guarded)
+    s = change(
+      s,
+      "      await d.button('ONE')",
+      "      if (d.native) await d.button('ONE')\n      else await d.page.getByRole('button', {name:'ONE',exact:true}).first().clickVisiblePoint(" +
+        JSON.stringify({ explicitCenter }) +
+        ')',
+    )
+  return change(
+    s,
+    "      await d.button('Continue')",
+    "      if (!d.native) await d.page.waitForMotion()\n      await d.button('Continue')",
+  )
 })
 for (const path of [
   'head-to-head/fixtures.mjs',
@@ -94,8 +130,17 @@ for (const path of [
   'frames/portal.mjs',
 ])
   await copy(path)
-await copy('frames/solve.mjs', (text) =>
-  change(
+await copy('frames/solve.mjs', (text) => {
+  if (guarded) {
+    text = change(
+      text,
+      "  const child=await frame('editor','editor')",
+      `  if(!v && name==='temporary-mask') await p.locator('#mask').waitFor({state:'hidden',timeout:1600})
+  const child=await frame('editor','editor')
+  if(!v && name==='late-blade') await child.getByRole('textbox',{name:'Policy'}).waitFor({state:'visible',timeout:1600})`,
+    )
+  }
+  return change(
     text,
     'const frame=async (key,part)=>{',
     `const frame=async (key,part)=>{
@@ -106,8 +151,8 @@ await copy('frames/solve.mjs', (text) =>
       if(name==='three-blades')owner=owner.frameLocator('iframe[name=policy]')
       return owner.frameLocator('iframe[name='+key+'][src$="/'+part+'"]')
     }`,
-  ),
-)
+  )
+})
 await copy('external/run.mjs', (text) =>
   change(
     text,
@@ -125,6 +170,7 @@ await symlink(join(base, 'external/.cache/webgames'), join(work, 'external/.cach
 await mkdir(join(work, 'cycles/paired'), { recursive: true })
 const env = {
   ...process.env,
+  QUE_CORPUS_RUSTWRIGHT: python || '',
   CARGO_TARGET_DIR: target,
   BENCH_V2_BINARY: binary,
   CHROMIUM_PATH: shell,

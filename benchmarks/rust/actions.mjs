@@ -1,5 +1,5 @@
-// Thin client for the local pw-actions process. Locators are data only.
-// Terminal calls go over stdin individually to the real Rust binding.
+// Thin client for the chosen local driver. Locators are data only.
+// Terminal calls go over stdin individually for both bindings.
 import { spawn, execFileSync } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { once } from 'node:events'
@@ -47,6 +47,7 @@ for (const op of [
   'click',
   'goto',
   'waitForMotion',
+  'clickVisiblePoint',
   'innerText',
   'check',
   'focus',
@@ -66,15 +67,20 @@ export async function actions() {
   const shell = resolve(root, 'benchmarks/isolated-shell.sh')
   const target = process.env.CARGO_TARGET_DIR || resolve(root, 'benchmarks/rust/target')
   const build = execFileSync(shell, ['--version'], { encoding: 'utf8' }).trim()
-  const child = spawn(resolve(target, 'release/pw-actions'), [], {
-    env: {
-      ...process.env,
-      CHROMIUM_PATH: shell,
-      PLAYWRIGHT_NODE_EXE: process.execPath,
-      PLAYWRIGHT_CLI_JS: resolve(root, 'node_modules/playwright-core/cli.js'),
+  const python = process.env.QUE_CORPUS_RUSTWRIGHT
+  const child = spawn(
+    python || resolve(target, 'release/pw-actions'),
+    python ? [resolve(root, 'benchmarks/rust/skyvern.py')] : [],
+    {
+      env: {
+        ...process.env,
+        CHROMIUM_PATH: shell,
+        PLAYWRIGHT_NODE_EXE: process.execPath,
+        PLAYWRIGHT_CLI_JS: resolve(root, 'node_modules/playwright-core/cli.js'),
+      },
+      stdio: ['pipe', 'pipe', 'inherit'],
     },
-    stdio: ['pipe', 'pipe', 'inherit'],
-  })
+  )
   const closed = once(child, 'close')
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
   assert.equal((await lines.next()).value, 'ready')
@@ -87,7 +93,7 @@ export async function actions() {
       const id = ++seq
       child.stdin.write(JSON.stringify({ id, ...details }) + '\n')
       const line = await lines.next()
-      assert(!line.done, 'Playwright Rust stopped')
+      assert(!line.done, 'Browser adapter stopped')
       const r = JSON.parse(line.value)
       assert.equal(r.id, id)
       if (r.error) throw Error(r.error)
@@ -108,7 +114,7 @@ export async function actions() {
     async close() {
       child.stdin.end()
       const [code] = await closed
-      assert.equal(code, 0, 'Playwright Rust exit')
+      assert.equal(code, 0, 'Browser adapter exit')
     },
   }
 }
