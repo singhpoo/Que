@@ -59,4 +59,19 @@ The Que 0.1.0 package was checked on Apple Silicon macOS against Playwright 1.64
 
 The portal totals include a Playwright timeout on a scaled cross-site iframe. They cannot establish a speed ratio for successful interactions. The separate parent-panel race passed 24/24 with zero unintended receipts.
 
-The [interactive report](comparison.html) preserves the larger research run before the package rename and the most recent brief-view optimization. Download the HTML file and open it locally. It includes 450 scored single-session attempts per driver, repeated public trials and frame comparisons. The original WebGames and MiniWoB++ datasets and raw transcripts are outside this source package. The named release matched all 264 checked response payloads against the research build, excluding client-generated request IDs.
+## Release verification
+
+The [Que 0.1.0 source](https://github.com/singhpoo/Que/commit/dabe4c61bb87bb67ab68687b20cd319941a901b7) passed 8 Rust tests and 117 browser integration tests. The compiled executable also ran the following single-session workloads using the existing research fixtures.
+
+| Suite | Scored passes | Median per attempt | Total observation tokens |
+|---|---:|---:|---:|
+| WebGames | 78/78 | 104.49 ms | 16,747 |
+| MiniWoB++ | 192/192 | 12.57 ms | 41,110 |
+| Dynamic stress | 108/108 | 156.60 ms | 11,041 |
+| Additional stress | 72/72 | 190.33 ms | 7,152 |
+| Portal iframes | 108/108 | 26.97 ms | 20,149 |
+| Cross-site iframe stress | 72/72 | 24.85 ms | 12,132 |
+
+The first four suites total **450/450**, 42.71 seconds of summed trial time and 76,050 observation tokens. The two iframe suites add 180/180 confirmed saves. These are repeated scripted cases. The existing WebGames scoring rule excludes three diagonal-scroll runs that revealed the answer without a matching completion receipt. The token recount covered all 633 transcripts, including those three unscored attempts. Startup and model inference are excluded.
+
+The release check ran separately from Playwright. For a comparison with interleaved driver order, the [interactive report](comparison.html) preserves the larger research run before the package rename and the most recent brief-view optimization. Download the HTML file and open it locally. It includes 450 scored single-session attempts per driver, repeated public trials and frame comparisons. The original WebGames and MiniWoB++ datasets and raw transcripts are outside this source package. The named release matched all 264 checked response payloads against the research build, excluding client-generated request IDs.
