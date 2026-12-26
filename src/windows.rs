@@ -91,42 +91,134 @@ pub(super) async fn frame_changed(tab: &Tab, c: &Pipe) -> bool {
             .is_ok_and(|t| t["frameTree"]["frame"]["id"] == tab.target_id)
 }
 
-pub(super) async fn translate(tab: &Tab, c: &mut Pipe, args: &mut V) -> Result<Option<V>> {
-    if tab.frame.is_some() && tab.route.owners.is_empty() {
-        return Err("missing frame route".into());
-    }
-    // Capture coordinates relative to the current renderer at the first
-    // process boundary. Always traverse ALL remaining owners before dispatch.
-    let mut local = None;
-    for (i, (id, session)) in tab.route.owners.iter().enumerate() {
-        if local.is_none() && *session != tab.route.session && args["type"].is_string() {
-            local = Some(args.clone());
-        }
-        translate_owner(session, c, args, id, i + 1 == tab.route.owners.len()).await?;
-    }
-    Ok(local)
+// A resolved iframe element belongs to a single pointer operation. Never
+// reuse geometry or take an old handle as proof of the current owner.
+struct Owner {
+    backend: u64,
+    object: String,
 }
 
-async fn translate_owner(
-    s: &str,
-    c: &mut Pipe,
-    args: &mut V,
-    frame: &str,
-    root: bool,
-) -> Result<()> {
-    let owner = c
-        .send(s, "DOM.getFrameOwner", json!({"frameId":frame}))
+async fn backend(c: &Pipe, session: &str, frame: &str) -> Result<u64> {
+    let node = c
+        .send(session, "DOM.getFrameOwner", json!({"frameId":frame}))
         .await?;
-    let object = c
-        .send(
-            s,
-            "DOM.resolveNode",
-            json!({"backendNodeId":owner["backendNodeId"]}),
-        )
-        .await?;
-    let obj = &object["object"]["objectId"];
-    let pos=c.send(s,"Runtime.callFunctionOn",json!({"objectId":obj,
+    node["backendNodeId"]
+        .as_u64()
+        .ok_or("missing frame owner".into())
+}
+impl Owner {
+    async fn resolve(c: &Pipe, session: &str, frame: &str) -> Result<Self> {
+        let backend = backend(c, session, frame).await?;
+        let remote = c
+            .send(session, "DOM.resolveNode", json!({"backendNodeId":backend}))
+            .await?;
+        let object = strfield(&remote["object"], "objectId")?.to_owned();
+        Ok(Self { backend, object })
+    }
+}
+
+struct Pointer<'a> {
+    tab: &'a Tab,
+    owners: Vec<Owner>,
+}
+impl<'a> Pointer<'a> {
+    fn new(tab: &'a Tab) -> Self {
+        Self {
+            tab,
+            owners: Vec::with_capacity(tab.route.owners.len()),
+        }
+    }
+    async fn release(self, c: &Pipe) -> Result<()> {
+        let mut status = Ok(());
+        for ((_, session), owner) in self.tab.route.owners.iter().zip(self.owners) {
+            if c.owns_live_session(session) {
+                let released = c
+                    .send(
+                        session,
+                        "Runtime.releaseObject",
+                        json!({"objectId":owner.object}),
+                    )
+                    .await;
+                status = status.and(released.map(|_| ()));
+            }
+        }
+        status
+    }
+
+    async fn translate(&mut self, c: &Pipe, args: &mut V) -> Result<Option<V>> {
+        let route = &self.tab.route;
+        if self.tab.frame.is_some() && route.owners.is_empty() {
+            return Err("missing frame route".into());
+        }
+        // Keep renderer-relative coordinates at the first process boundary.
+        // All remaining owners still need independent visibility checks.
+        let mut local = None;
+        for (i, (id, session)) in route.owners.iter().enumerate() {
+            if local.is_none() && *session != route.session && args["type"].is_string() {
+                local = Some(args.clone());
+            }
+            let root = i + 1 == route.owners.len();
+            let pos = if let Some(owner) = self.owners.get(i) {
+                // Both reads must finish before mouse-up. A remounted owner,
+                // cover or a failed lookup prevents dispatch.
+                let (current, hit) = tokio::join!(
+                    backend(c, session, id),
+                    geometry(session, c, args, &owner.object, root)
+                );
+                if current? != owner.backend {
+                    return Err("stale frame owner".into());
+                }
+                hit?
+            } else {
+                self.owners.push(Owner::resolve(c, session, id).await?);
+                geometry(session, c, args, &self.owners[i].object, root).await?
+            };
+            project(args, &pos)?;
+        }
+        Ok(local)
+    }
+
+    async fn dispatch(&mut self, c: &Pipe, mut args: V) -> Result<()> {
+        let local = self.translate(c, &mut args).await?;
+        let (session, event) = match local {
+            Some(local) => (&self.tab.route.session, local),
+            None => (&self.tab.session, args),
+        };
+        c.send(session, "Input.dispatchMouseEvent", event).await?;
+        Ok(())
+    }
+}
+
+pub(super) async fn translate(tab: &Tab, c: &Pipe, args: &mut V) -> Result<Option<V>> {
+    let mut pointer = Pointer::new(tab);
+    let result = pointer.translate(c, args).await;
+    pointer.release(c).await?;
+    result
+}
+
+pub(super) async fn remote_click(tab: &Tab, c: &Pipe, x: f64, y: f64) -> Result<()> {
+    let mut pointer = Pointer::new(tab);
+    let result = match pointer
+        .dispatch(c, Tab::mouse_event("mousePressed", x, y, true))
+        .await
+    {
+        Ok(()) => pointer
+            .dispatch(c, Tab::mouse_event("mouseReleased", x, y, false))
+            .await
+            .map_err(after_press),
+        Err(e) if e.to_string() == "occluded" => Err(Blocked("occluded").into()),
+        Err(e) => Err(e),
+    };
+    // A click can remove its own renderer. Cleanup cannot undo a completed
+    // input or change a partial one into a safe retry.
+    let _ = pointer.release(c).await;
+    result
+}
+
+async fn geometry(s: &str, c: &Pipe, args: &V, obj: &str, root: bool) -> Result<V> {
+    c.send(s,"Runtime.callFunctionOn",json!({"objectId":obj,
         "functionDeclaration":r#"function(x,y,clip,root) {
+            if(!this.isConnected)return null;
             const r=this.getBoundingClientRect();
             if (!this.offsetWidth || !this.offsetHeight || !r.width || !r.height) return null;
             // A bounding box is only an invertible coordinate map for positive,
@@ -154,10 +246,10 @@ async fn translate_owner(
             return [px,py]
         }"#,
         "arguments":[{"value":args["x"]},{"value":args["y"]},{"value":args["width"].is_number()},{"value":root}],
-        "returnByValue":true})).await;
-    c.send(s, "Runtime.releaseObject", json!({"objectId":obj}))
-        .await?;
-    let pos = pos?;
+        "returnByValue":true})).await
+}
+
+fn project(args: &mut V, pos: &V) -> Result<()> {
     for (i, key) in ["x", "y"].iter().enumerate() {
         args[*key] = json!(pos["result"]["value"][i].as_f64().ok_or("occluded")?);
         let size = ["width", "height"][i];

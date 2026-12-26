@@ -131,6 +131,57 @@ test('a frame lost after mouse down leaves the click uncertain and cannot replay
   }
 })
 
+for (const change of ['cover', 'remove']) {
+  test('a cross-site frame can ' + change + ' its owner during mouse-down', async (t) => {
+    const server = createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' })
+      if (req.url === '/child') {
+        return res.end(`<button onpointerdown="parent.postMessage('down','*')"
+          onpointerup="parent.postMessage('up','*')" onclick="parent.postMessage('paid','*')">
+          Charge</button>`)
+      }
+      if (req.url === '/') {
+        return res.end(`<iframe id=editor src="http://localhost:${server.address().port}/child"></iframe>
+          <div id=mask hidden style="position:fixed;inset:0;background:white">Processing</div>
+          <output id=log></output><script>onmessage=e=>{
+            log.textContent+=e.data
+            if(e.data!=='down')return
+            ${change === 'cover' ? 'mask.hidden=false' : 'editor.remove()'}
+          }</script>`)
+      }
+      res.end()
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    t.after(() => {
+      server.closeAllConnections()
+      server.close()
+    })
+    const q = new Que({ changes: true })
+    try {
+      await q.done(0, 'open http://127.0.0.1:' + server.address().port + '/')
+      const frames = await q.done(0, 'frames ending "/child"')
+      const [child] = JSON.parse(frames.text.slice(7))
+      await q.done(0, 'frame ' + child.frame)
+      await assert.rejects(q.run(0, 'click Charge;click Charge'), (e) => {
+        assert(e instanceof QueError)
+        assert.equal(e.reply.reason, 'outcome_unknown')
+        assert.equal(e.reply.dispatched, null)
+        assert.equal(e.reply.remaining, 0)
+        return true
+      })
+      await assert.rejects(q.run(0, 'resume'), /nothing paused/)
+      await q.done(0, 'frame main')
+      const result = await q.done(0, 'full')
+      assert.match(result.text, /status:down(?:\n|$)/)
+      if (change === 'cover') assert.match(result.text, /Processing/)
+      else assert.doesNotMatch(result.text, / frame\b/)
+    } finally {
+      await q.close().catch(() => {})
+    }
+  })
+}
+
 test('a full read cannot authorize the old queue against a reloaded editor', async () => {
   await withQue(local, async (q) => {
     const { view, run, setup } = host(q)

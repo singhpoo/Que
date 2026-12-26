@@ -101,3 +101,30 @@ We used control then candidate for set A, and candidate then control for set B. 
 | --- | --- |
 | control | `ed9e1faa115fa1e96af86327bbb2d094f8afbf6cccbee4d1e255762e092f98db` |
 | next | `6c59404e756af5acd177c9ea857ac1cc3daf1f75ec23c36f1ed1e2df1dcdeb0a` |
+
+## Clicking through a cross-site frame
+
+A cross-site click now holds each enclosing iframe element for one press and release. Before release, Que checks the live frame owner and its current hit area concurrently. The owner must still match and every enclosing frame must still be visible at the translated point. A mask or removal after mouse-down leaves the outcome uncertain and the queue empty. The driver never sends the rest of that batch automatically. No object or coordinates are reused across clicks.
+
+[Paired block measurements](published/frame-clicks.csv) · [Test harness](frame-clicks.mjs) · [Before build](https://github.com/singhpoo/Que/tree/1c621bd152634e95462d7861bdb385f0fd703545)
+
+Each entry below gives the median time in milliseconds for all workers to finish one click each. The last two columns use only the scaled cross-site fixture. Its paired percentage is the median of the within-pair percentages, so dividing the two displayed medians can give a different result.
+
+| Workers | Same-site before / after | Nested before / after | Scaled cross-site before / after | Cross-site paired change | Faster pairs |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 16.591 / 16.657 | 16.658 / 16.666 | 1.415 / 1.197 | −14.3% | 16/16 |
+| 4 | 16.668 / 16.645 | 16.669 / 16.662 | 2.192 / 1.927 | −13.8% | 16/16 |
+| 8 | 17.415 / 16.689 | 20.790 / 16.700 | 3.366 / 2.983 | −11.7% | 16/16 |
+| 16 | 21.014 / 20.834 | 22.341 / 22.222 | 6.625 / 6.021 | −11.7% | 16/16 |
+
+Each binary completed 22,272 measured clicks. The test verifies each worker's page counter after every click. Each block averages 16 waves of concurrent clicks. The two binaries alternate block order after a warmup. We reversed browser launch order and worker count order for the second set. Same-site and nested results varied, including slightly slower single-worker medians. These measurements exclude setup and navigation and do not predict the duration of an agent task.
+
+Separately, the candidate completed 768 more attempts in the eight frame transition scenarios above with no unknown deliveries. [Regression tests](../test/frame-replacement.test.mjs) also cover a parent masking or removing the frame during pointer-down.
+
+```sh
+node benchmarks/frame-clicks.mjs clicks-a "$BASELINE" bin/que 8 1 4 8 16
+node benchmarks/frame-clicks.mjs clicks-b bin/que "$BASELINE" 8 16 8 4 1
+node benchmarks/frames.mjs transitions-check transitions 16 2 shared:4 shared:8 shared:16
+```
+
+Use the same `FRAME_HEADLESS_SHELL` as in the frame test. The baseline was `6c59404e756af5acd177c9ea857ac1cc3daf1f75ec23c36f1ed1e2df1dcdeb0a` and the candidate was `f9db6f79294aeb529df63752ff776b051cadafb972819f1a1690e120c8dbb137` (binary SHA-256).

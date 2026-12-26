@@ -802,11 +802,15 @@ impl Tab {
         }
         Ok(())
     }
-    async fn mouse(&self, c: &mut Pipe, kind: &str, x: f64, y: f64, down: bool) -> Result<()> {
+    fn mouse_event(kind: &str, x: f64, y: f64, down: bool) -> V {
         let mut args = json!({"type":kind,"x":x,"y":y,"button":if down||kind=="mouseReleased"{"left"}else{"none"},"buttons":if down{1}else{0}});
         if kind != "mouseMoved" {
             args["clickCount"] = json!(1)
         }
+        args
+    }
+    async fn mouse(&self, c: &mut Pipe, kind: &str, x: f64, y: f64, down: bool) -> Result<()> {
+        let args = Self::mouse_event(kind, x, y, down);
         self.cmd(c, "Input.dispatchMouseEvent", args).await?;
         Ok(())
     }
@@ -881,6 +885,11 @@ impl Tab {
                 } else {
                     (x, y)
                 };
+                // Only a cross-process click pays the extra renderer hop.
+                if kind == "click" && self.frame.is_some() && self.route.session != self.session {
+                    windows::remote_click(self, c, x, y).await?;
+                    return Ok(true);
+                }
                 if let Err(e) = self.mouse(c, "mousePressed", x, y, true).await {
                     if kind == "click" && self.frame.is_some() && e.to_string() == "occluded" {
                         return Err(Blocked("occluded").into());
