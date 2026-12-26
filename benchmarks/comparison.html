@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Playwright and Que · Browser benchmarks</title>
+<style>
+:root{color-scheme:light;--page:#f5f5f0;--fg:#162a2c;--muted:#496064;--line:#dce4e1;--panel:#fff;--green:#066448;--highlight:#edf8ef;--blue:#3458b5}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--fg);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main,header,footer{max-width:1230px;margin:0 auto;padding:0 38px}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header{padding-top:32px;padding-bottom:37px}
+a{color:#28589e;text-underline-offset:3px;text-decoration-thickness:1px}
+header a,footer a{margin-right:15px;font-size:14px}
+aside,small,.muted{color:var(--muted)}
+.eyebrow,.meta,label span{font:600 11px/1.5 ui-monospace,SFMono-Regular,monospace;letter-spacing:.105em;text-transform:uppercase}
+.eyebrow{display:flex;align-items:center;gap:10px}
+.mark{display:inline-grid;grid-template-columns:5px 5px 5px;gap:3px;align-items:end;height:20px}
+.mark i{background:var(--green);height:100%;border-radius:1px}
+.mark i:first-child{height:40%}.mark i:nth-child(2){height:70%}
+h1,h2,p{margin:0}
+h1{font-weight:620;font-size:clamp(35px,5vw,60px);line-height:1.05;letter-spacing:-.052em}
+h2{font-size:24px;font-weight:620;letter-spacing:-.035em}
+.lede{color:var(--muted);font-size:17px;margin:12px 0 25px;max-width:790px}
+.hero{display:grid;grid-template-columns:1fr 1fr 1fr;gap:13px;margin-bottom:12px}
+.card,.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.card{padding:22px;color:var(--fg)}
+.card:last-child{background:#0b493d;color:white;border-color:#0b493d}
+.card:last-child .muted{color:#d0e9de}
+.card b{display:block;margin:7px 0 8px;font-size:clamp(31px,4vw,45px);font-weight:590;letter-spacing:-.045em;font-variant-numeric:tabular-nums;line-height:1.15}
+.meta{display:block;letter-spacing:.08em}
+.card div{font-size:15px;font-variant-numeric:tabular-nums}
+.panel{margin:24px 0 0;overflow:hidden}
+.head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;padding:24px 25px 12px}
+.head p{color:var(--muted);font-size:14px;margin-top:3px;max-width:700px}
+.selector{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+label span{display:block;color:var(--muted);margin-bottom:5px}
+select,button{color:var(--fg);font:inherit;background:#fff;border:1px solid #a6b7b6;border-radius:8px;padding:9px 12px;cursor:pointer;max-width:100%}
+select{min-width:184px}
+button:focus-visible,select:focus-visible,a:focus-visible,.overflow:focus-visible{outline:3px solid #5185df;outline-offset:2px}
+button[aria-pressed=true]{color:white;background:var(--fg);border-color:var(--fg)}
+button[disabled]{opacity:.45;cursor:default}
+.toggle{display:flex;gap:4px}
+.overflow{overflow:auto;padding:0 25px 4px}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+td,th{padding:13px 12px;border-bottom:1px solid var(--line)}
+td:first-child,th:first-child{text-align:left;padding-left:3px}
+thead th{font-size:12px;font-weight:600;color:var(--muted);border-bottom:1px solid #bccfcd}
+tbody th{font-weight:500}
+tfoot th,tfoot td{border:0;font-weight:650;background:#f6f9f7}
+tbody tr:hover{background:#f6f9fa}
+.que{color:var(--green);font-weight:600}
+.cell{position:relative;isolation:isolate;min-width:126px}
+.bar{position:absolute;z-index:-1;right:6px;top:25%;height:50%;background:#dce6fc;border-radius:4px}
+.que .bar{background:#d5efdd}
+.caption{font-size:13px;color:var(--muted);padding:14px 25px 23px}
+.legend{display:flex;flex-wrap:wrap;gap:18px;padding:4px 25px 13px;font-size:13px;color:var(--muted)}
+.legend b{font-weight:620;color:var(--fg)}
+.toggle button{font-size:14px}
+.inline{padding:3px 25px 13px;color:var(--muted);font-size:14px}
+.info{font-size:14px;line-height:1.65;color:var(--muted)}
+.explain{display:grid;grid-template-columns:1fr 1fr;gap:25px;padding:23px 25px}
+.explain b{color:var(--fg);display:block;margin-bottom:4px}
+footer{padding-top:32px;padding-bottom:44px;font-size:13px;color:var(--muted)}
+@media(max-width:760px){
+ main,header,footer{padding-left:16px;padding-right:16px}
+ header{padding-top:19px;padding-bottom:28px}
+ .hero,.explain{grid-template-columns:1fr}
+ .card{padding:16px}
+ .card b{font-size:34px}
+ .head,.caption,.inline,.legend,.explain{padding-left:16px;padding-right:16px}
+ .overflow{padding:0 16px 4px}
+ .selector{width:100%}
+ .selector label{width:100%}
+ .selector select{width:100%}
+ .lede{font-size:16px}
+ .panel{margin-top:16px}
+ .toggle{flex-wrap:wrap}
+}
+@media print{body{background:white}.card:last-child{color:#0b493d;background:white}.card:last-child .muted{color:var(--muted)}.overflow{overflow:visible}table{font-size:11px}.head{padding:10px}.cell{min-width:80px}.selector,nav{display:none}main{padding:0}tr{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header>
+ <div class="eyebrow"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>Browser benchmarks</div>
+ <nav><a href="README.md">Benchmark guide</a><a href="../TESTING.md">Writing tests</a></nav>
+</header>
+<main>
+<h1>Playwright and Que</h1>
+<p class="lede">Results from the research build before the Que package rename. The tests measure browser operations and returned observations. No model ran.</p>
+<div class="hero" id="cards"></div>
+<p class="info">Each card covers the same 450 scored local tasks, including failures. Time is the sum of individual trials. Live websites and iframe trials are reported separately below.</p>
+<section class="panel" aria-labelledby="live">
+ <div class="head">
+  <div><h2 id="live">Live websites</h2><p>Four rotated rounds per driver. Each row is the median for an entire batch.</p></div>
+  <div class="selector"><label><span>Workload</span><select id="workload"><option value="Public pages">8 pages · 4 workers</option><option value="Public widgets">7 widgets · 3 workers</option></select></label></div>
+ </div>
+ <div class="overflow" tabindex="0"><table id="live-table" aria-label="Live workload timing and observation tokens"></table></div>
+ <p class="caption" id="live-detail" aria-live="polite"></p>
+</section>
+<section class="panel" aria-labelledby="detail">
+ <div class="head">
+  <div><h2 id="detail">Compare individual tests</h2></div>
+  <div class="selector">
+   <label><span>Test suite</span><select id="suite"></select></label>
+   <div class="toggle" aria-label="Measurement" role="group">
+    <button type="button" data-metric="ms" aria-pressed="true">Time</button>
+    <button type="button" data-metric="tokens" aria-pressed="false">Tokens</button>
+    <button type="button" data-metric="passes" aria-pressed="false">Passes</button>
+   </div>
+  </div>
+ </div>
+ <div id="legend" class="legend"></div>
+ <div class="overflow" tabindex="0"><table id="detail-table" aria-label="Paired test results"></table></div>
+ <p class="caption" id="help" aria-live="polite"></p>
+</section>
+<section class="panel" aria-labelledby="scale">
+ <div class="head"><div><h2 id="scale">How many workers?</h2><p>Compare throughput at a fixed job count. Startup is shown separately.</p></div>
+  <div class="selector"><label><span>Local workload</span><select id="jobs"></select></label></div>
+ </div>
+ <div class="overflow" tabindex="0"><table id="scale-table" aria-label="Local worker experiments"></table></div>
+ <p class="caption" id="scale-detail" aria-live="polite"></p>
+</section>
+<section class="panel explain info">
+ <div><b>What counted as a token?</b>Observation text was measured with o200k_base. Plain Playwright on the live sites validated known targets without returning page text. Local scripts read targeted content. Snapshot mode requested accessibility trees. Que supplied initial rows and changes. Brief mode samples up to 32 initial rows and retains the search index.</div>
+ <div><b>What counted as a pass?</b>We checked the application outcome for each task. A driver error counts as a failure. Portal trials require one exact save event for the intended resource. Four-worker portal times exclude the six scaled-frame cases where the Playwright locator timed out. All attempts still count toward accuracy.</div>
+</section>
+</main>
+<footer><div id="versions"></div><a href="README.md">Run Que benchmarks</a></footer>
+<script id="data" type="application/json">{"summary":[{"mode":"PW","passes":447,"count":450,"seconds":79.874,"tokens":79087},{"mode":"PW snapshots","passes":447,"count":450,"seconds":82.176,"tokens":402414},{"mode":"Que","passes":450,"count":450,"seconds":43.039,"tokens":75987}],"comparisons":[{"name":"Public pages","matched":32,"count":32,"drivers":{"PW":{"passes":32,"ms":196.6,"tokens":null},"PW snapshots":{"passes":32,"ms":229.663,"tokens":4107.5},"Que":{"passes":32,"ms":182.077,"tokens":2840.5},"Que brief":{"passes":32,"ms":199.32,"tokens":363.0}},"cases":[{"name":"Selenium form","matched":4,"count":4,"drivers":{"PW":{"passes":4,"ms":171.167,"tokens":null},"PW snapshots":{"passes":4,"ms":241.122,"tokens":930.0},"Que":{"passes":4,"ms":177.989,"tokens":363.0},"Que brief":{"passes":4,"ms":212.219,"tokens":363.0}},"url":"https://www.selenium.dev/selenium/web/web-form.html","key":"selenium"},{"name":"Python tutorial","matched":4,"count":4,"drivers":{"PW":{"passes":4,"ms":131.728,"tokens":null},"PW snapshots":{"passes":4,"ms":166.971,"tokens":7039.0},"Que":{"passes":4,"ms":171.928,"tokens":4216.0},"Que brief":{"passes":4,"ms":192.952,"tokens":279.0}},"url":"https://docs.python.org/3/tutorial/index.html","key":"python"},{"name":"TodoMVC","matched":4,"count":4,"drivers":{"PW":{"passes":4,"ms":159.142,"tokens":null},"PW snapshots":{"passes":4,"ms":203.231,"tokens":559.0},"Que":{"passes":4,"ms":201.059,"tokens":266.0},"Que brief":{"passes":4,"ms":182.678,"tokens":266.0}},"url":"https://demo.playwright.dev/todomvc/","key":"todo"},{"name":"MDN iframe","matched":4,"count":4,"drivers":{"PW":{"passes":4,"ms":222.458,"tokens":null},"PW snapshots":{"passes":4,"ms":275.275,"tokens":19334.0},"Que":{"passes":4,"ms":220.315,"tokens":12351.0},"Que brief":{"passes":4,"ms":290.529,"tokens":457.0}},"url":"https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe","key":"mdn"},{"name":"W3C accordion","matched":4,"count":4,"drivers":{"PW":{"passes":4,"ms":280.209,"tokens":null},"PW snapshots":{"passes":4,"ms":325.333,"tokens":8501.0},"Que":{"passes":4,"ms":171.715,"tokens":6221.0},"Que brief":{"passes":4,"ms":186.682,"tokens":479.5}},"url":"https://www.w3.org/WAI/ARIA/apg/patterns/accordion/examples/accordion/","key":"w3c"},{"name":"GOV.UK","matched":4,"count":4,"drivers":{"PW":{"passes":4,"ms":199.662,"tokens":null},"PW snapshots":{"passes":4,"ms":197.689,"tokens":3230.0},"Que":{"passes":4,"ms":113.972,"tokens":2320.5},"Que brief":{"passes":4,"ms":126.042,"tokens":422.0}},"url":"https://www.gov.uk/","key":"govuk"},{"name":"Playwright docs","matched":4,"count":4,"drivers":{"PW":{"passes":4,"ms":213.786,"tokens":null},"PW snapshots":{"passes":4,"ms":228.609,"tokens":4985.0},"Que":{"passes":4,"ms":138.539,"tokens":3151.0},"Que brief":{"passes":4,"ms":139.231,"tokens":362.0}},"url":"https://playwright.dev/docs/intro","key":"playwright"},{"name":"Wikipedia","matched":4,"count":4,"drivers":{"PW":{"passes":4,"ms":260.019,"tokens":null},"PW snapshots":{"passes":4,"ms":261.96,"tokens":2598.0},"Que":{"passes":4,"ms":213.317,"tokens":1243.0},"Que brief":{"passes":4,"ms":213.791,"tokens":279.0}},"url":"https://www.wikipedia.org/","key":"wikipedia"}],"modes":["PW","PW snapshots","Que","Que brief"],"help":"8 live sites, 4 rounds and 4 workers. Each row shows median time per site. Plain Playwright returned no observation text."},{"name":"Public widgets","matched":28,"count":28,"drivers":{"PW":{"passes":28,"ms":721.582,"tokens":null},"PW snapshots":{"passes":28,"ms":742.946,"tokens":11972.0},"Que":{"passes":28,"ms":644.515,"tokens":5706.0},"Que brief":{"passes":28,"ms":616.192,"tokens":457.0}},"cases":[{"name":"Bootstrap modal","matched":4,"count":4,"drivers":{"PW":{"passes":4,"ms":1244.12,"tokens":null},"PW snapshots":{"passes":4,"ms":1187.914,"tokens":67304.0},"Que":{"passes":4,"ms":1147.504,"tokens":23729.0},"Que brief":{"passes":4,"ms":1048.583,"tokens":455.0}},"url":"https://getbootstrap.com/docs/5.3/components/modal/","key":"bootstrap"},{"name":"Selenium reveal","matched":4,"count":4,"drivers":{"PW":{"passes":4,"ms":1473.943,"tokens":null},"PW snapshots":{"passes":4,"ms":1434.682,"tokens":88.0},"Que":{"passes":4,"ms":1065.397,"tokens":166.0},"Que brief":{"passes":4,"ms":1070.963,"tokens":166.0}},"url":"https://www.selenium.dev/selenium/web/dynamic.html","key":"reveal"},{"name":"W3C dialog","matched":4,"count":4,"drivers":{"PW":{"passes":4,"ms":693.524,"tokens":null},"PW snapshots":{"passes":4,"ms":748.806,"tokens":21661.0},"Que":{"passes":4,"ms":651.485,"tokens":6741.0},"Que brief":{"passes":4,"ms":616.192,"tokens":680.0}},"url":"https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/examples/dialog/","key":"dialog"},{"name":"Nested frames","matched":4,"count":4,"drivers":{"PW":{"passes":4,"ms":419.523,"tokens":null},"PW snapshots":{"passes":4,"ms":444.728,"tokens":15.0},"Que":{"passes":4,"ms":417.733,"tokens":86.0},"Que brief":{"passes":4,"ms":407.585,"tokens":86.0}},"url":"https://the-internet.herokuapp.com/nested_frames","key":"nested"},{"name":"jQuery UI iframe","matched":4,"count":4,"drivers":{"PW":{"passes":4,"ms":256.312,"tokens":null},"PW snapshots":{"passes":4,"ms":299.2,"tokens":2934.0},"Que":{"passes":4,"ms":163.505,"tokens":2195.0},"Que brief":{"passes":4,"ms":226.136,"tokens":753.5}},"url":"https://jqueryui.com/accordion/","key":"jquery"},{"name":"MUI accordion","matched":4,"count":4,"drivers":{"PW":{"passes":4,"ms":848.837,"tokens":null},"PW snapshots":{"passes":4,"ms":888.279,"tokens":13295.0},"Que":{"passes":4,"ms":757.115,"tokens":5706.0},"Que brief":{"passes":4,"ms":763.116,"tokens":442.0}},"url":"https://mui.com/material-ui/react-accordion/","key":"mui"},{"name":"Radix dialog","matched":4,"count":4,"drivers":{"PW":{"passes":4,"ms":509.617,"tokens":null},"PW snapshots":{"passes":4,"ms":616.064,"tokens":11972.0},"Que":{"passes":4,"ms":491.609,"tokens":24473.0},"Que brief":{"passes":4,"ms":484.307,"tokens":878.5}},"url":"https://www.radix-ui.com/primitives/docs/components/dialog","key":"radix"}],"modes":["PW","PW snapshots","Que","Que brief"],"help":"7 live sites, 4 rounds and 3 workers. Each row shows median time per site. Plain Playwright returned no observation text."},{"name":"Iframes, four workers","matched":102,"count":108,"drivers":{"PW":{"passes":102,"ms":134.129,"tokens":null},"Que":{"passes":108,"ms":42.763,"tokens":null}},"cases":[{"name":"siblings","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":102.099,"tokens":null},"Que":{"passes":6,"ms":41.735,"tokens":null}},"url":"","key":"siblings"},{"name":"late-blade","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":285.481,"tokens":null},"Que":{"passes":6,"ms":155.248,"tokens":null}},"url":"","key":"late-blade"},{"name":"same-site-port","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":124.154,"tokens":null},"Que":{"passes":6,"ms":33.852,"tokens":null}},"url":"","key":"same-site-port"},{"name":"cross-site","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":111.463,"tokens":null},"Que":{"passes":6,"ms":46.339,"tokens":null}},"url":"","key":"cross-site"},{"name":"remote-nested","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":136.564,"tokens":null},"Que":{"passes":6,"ms":45.386,"tokens":null}},"url":"","key":"remote-nested"},{"name":"remote-wrapper","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":156.799,"tokens":null},"Que":{"passes":6,"ms":55.587,"tokens":null}},"url":"","key":"remote-wrapper"},{"name":"sandbox","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":130.48,"tokens":null},"Que":{"passes":6,"ms":63.663,"tokens":null}},"url":"","key":"sandbox"},{"name":"scaled","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":108.458,"tokens":null},"Que":{"passes":6,"ms":25.83,"tokens":null}},"url":"","key":"scaled"},{"name":"scroll-container","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":93.156,"tokens":null},"Que":{"passes":6,"ms":39.432,"tokens":null}},"url":"","key":"scroll-container"},{"name":"shadow-owner","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":91.74,"tokens":null},"Que":{"passes":6,"ms":25.174,"tokens":null}},"url":"","key":"shadow-owner"},{"name":"temporary-mask","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":290.227,"tokens":null},"Que":{"passes":6,"ms":232.978,"tokens":null}},"url":"","key":"temporary-mask"},{"name":"replace-blade","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":149.631,"tokens":null},"Que":{"passes":6,"ms":39.955,"tokens":null}},"url":"","key":"replace-blade"},{"name":"reload-child","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":150.678,"tokens":null},"Que":{"passes":6,"ms":43.006,"tokens":null}},"url":"","key":"reload-child"},{"name":"sibling-review","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":151.088,"tokens":null},"Que":{"passes":6,"ms":56.591,"tokens":null}},"url":"","key":"sibling-review"},{"name":"three-blades","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":129.752,"tokens":null},"Que":{"passes":6,"ms":41.327,"tokens":null}},"url":"","key":"three-blades"},{"name":"remote-scaled","matched":0,"count":6,"drivers":{"PW":{"passes":0,"ms":null,"tokens":null},"Que":{"passes":6,"ms":null,"tokens":null}},"url":"","key":"remote-scaled"},{"name":"scaled-chain","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":86.864,"tokens":null},"Que":{"passes":6,"ms":39.169,"tokens":null}},"url":"","key":"scaled-chain"},{"name":"cross-site-review","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":141.105,"tokens":null},"Que":{"passes":6,"ms":56.328,"tokens":null}},"url":"","key":"cross-site-review"}],"modes":["PW","Que"],"help":"Four workers per driver. One exact save receipt, no duplicate and no uncertain dispatch. Only pairs both passed contribute to time. No tokens were recorded in this concurrent run."},{"name":"WebGames","matched":78,"count":78,"drivers":{"PW":{"passes":78,"ms":112.329,"tokens":59.0},"PW snapshots":{"passes":78,"ms":120.702,"tokens":227.0},"Que":{"passes":78,"ms":99.173,"tokens":172.0}},"cases":[{"name":"date","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":58.587,"tokens":27},"PW snapshots":{"passes":3,"ms":61.446,"tokens":235},"Que":{"passes":3,"ms":16.285,"tokens":118}},"url":"","key":"date"},{"name":"dateeasy","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":42.851,"tokens":32},"PW snapshots":{"passes":3,"ms":59.362,"tokens":260},"Que":{"passes":3,"ms":16.061,"tokens":129}},"url":"","key":"dateeasy"},{"name":"datehard","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":44.854,"tokens":36},"PW snapshots":{"passes":3,"ms":59.228,"tokens":219},"Que":{"passes":3,"ms":17.085,"tokens":135}},"url":"","key":"datehard"},{"name":"click-cubed","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":110.505,"tokens":28},"PW snapshots":{"passes":3,"ms":129.719,"tokens":148},"Que":{"passes":3,"ms":18.482,"tokens":145}},"url":"","key":"click-cubed"},{"name":"click-cubed-easy","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":108.763,"tokens":31},"PW snapshots":{"passes":3,"ms":111.055,"tokens":157},"Que":{"passes":3,"ms":20.346,"tokens":148}},"url":"","key":"click-cubed-easy"},{"name":"click-cubed-hard","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":112.574,"tokens":31},"PW snapshots":{"passes":3,"ms":129.642,"tokens":157},"Que":{"passes":3,"ms":21.152,"tokens":148}},"url":"","key":"click-cubed-hard"},{"name":"text-mirror","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":60.311,"tokens":280},"PW snapshots":{"passes":3,"ms":60.252,"tokens":920},"Que":{"passes":3,"ms":17.9,"tokens":609}},"url":"","key":"text-mirror"},{"name":"text-mirror-easy","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":58.435,"tokens":81},"PW snapshots":{"passes":3,"ms":59.792,"tokens":317},"Que":{"passes":3,"ms":16.39,"tokens":200}},"url":"","key":"text-mirror-easy"},{"name":"text-mirror-hard","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":58.912,"tokens":378},"PW snapshots":{"passes":3,"ms":59.724,"tokens":1162},"Que":{"passes":3,"ms":19.071,"tokens":781}},"url":"","key":"text-mirror-hard"},{"name":"key-combo","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":107.447,"tokens":54},"PW snapshots":{"passes":3,"ms":111.797,"tokens":112},"Que":{"passes":3,"ms":99.476,"tokens":72}},"url":"","key":"key-combo"},{"name":"key-combo-easy","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":107.436,"tokens":55},"PW snapshots":{"passes":3,"ms":110.113,"tokens":113},"Que":{"passes":3,"ms":99.412,"tokens":73}},"url":"","key":"key-combo-easy"},{"name":"key-combo-hard","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":112.8,"tokens":63},"PW snapshots":{"passes":3,"ms":114.816,"tokens":125},"Que":{"passes":3,"ms":100.143,"tokens":77}},"url":"","key":"key-combo-hard"},{"name":"scroll-vertical","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":133.914,"tokens":478},"PW snapshots":{"passes":3,"ms":142.435,"tokens":972},"Que":{"passes":3,"ms":146.361,"tokens":182}},"url":"","key":"scroll-vertical"},{"name":"scroll-vertical-easy","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":130.466,"tokens":212},"PW snapshots":{"passes":3,"ms":142.936,"tokens":438},"Que":{"passes":3,"ms":147.204,"tokens":186}},"url":"","key":"scroll-vertical-easy"},{"name":"scroll-vertical-hard","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":135.356,"tokens":943},"PW snapshots":{"passes":3,"ms":141.122,"tokens":1895},"Que":{"passes":3,"ms":145.191,"tokens":197}},"url":"","key":"scroll-vertical-hard"},{"name":"scroll-horizontal","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":136.031,"tokens":479},"PW snapshots":{"passes":3,"ms":143.163,"tokens":973},"Que":{"passes":3,"ms":140.906,"tokens":174}},"url":"","key":"scroll-horizontal"},{"name":"scroll-horizontal-easy","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":133.965,"tokens":117},"PW snapshots":{"passes":3,"ms":143.419,"tokens":253},"Que":{"passes":3,"ms":138.771,"tokens":172}},"url":"","key":"scroll-horizontal-easy"},{"name":"scroll-horizontal-hard","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":139.093,"tokens":928},"PW snapshots":{"passes":3,"ms":144.992,"tokens":1874},"Que":{"passes":3,"ms":142.057,"tokens":173}},"url":"","key":"scroll-horizontal-hard"},{"name":"scroll-diagonal-easy","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":134.823,"tokens":221},"PW snapshots":{"passes":3,"ms":141.958,"tokens":814},"Que":{"passes":3,"ms":145.394,"tokens":432}},"url":"","key":"scroll-diagonal-easy"},{"name":"scroll-diagonal-hard","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":139.994,"tokens":20021},"PW snapshots":{"passes":3,"ms":300.776,"tokens":75064},"Que":{"passes":3,"ms":243.581,"tokens":634}},"url":"","key":"scroll-diagonal-hard"},{"name":"iframe-nest","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":248.434,"tokens":10},"PW snapshots":{"passes":3,"ms":248.636,"tokens":35},"Que":{"passes":3,"ms":127.518,"tokens":168}},"url":"","key":"iframe-nest"},{"name":"iframe-nest-easy","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":174.406,"tokens":11},"PW snapshots":{"passes":3,"ms":166.866,"tokens":43},"Que":{"passes":3,"ms":126.318,"tokens":191}},"url":"","key":"iframe-nest-easy"},{"name":"iframe-nest-hard","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":409.473,"tokens":11},"PW snapshots":{"passes":3,"ms":394.291,"tokens":43},"Que":{"passes":3,"ms":179.575,"tokens":195}},"url":"","key":"iframe-nest-hard"},{"name":"right-click","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":42.038,"tokens":33},"PW snapshots":{"passes":3,"ms":46.436,"tokens":104},"Que":{"passes":3,"ms":15.81,"tokens":56}},"url":"","key":"right-click"},{"name":"right-click-easy","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":42.672,"tokens":35},"PW snapshots":{"passes":3,"ms":42.707,"tokens":108},"Que":{"passes":3,"ms":14.14,"tokens":58}},"url":"","key":"right-click-easy"},{"name":"right-click-hard","matched":3,"count":3,"drivers":{"PW":{"passes":3,"ms":41.889,"tokens":65},"PW snapshots":{"passes":3,"ms":59.318,"tokens":149},"Que":{"passes":3,"ms":14.327,"tokens":103}},"url":"","key":"right-click-hard"}],"modes":["PW","PW snapshots","Que"],"help":"Fresh single-session runs with rotating driver order. Time and tokens use only trials all displayed drivers passed. Each run needs a matching completion receipt and the revealed value. The upstream diagonal-scroll case is unscored.","before":{"passes":78,"count":78,"ms":101.89,"new":99.173,"tokens":16551,"after":16684}},{"name":"MiniWoB++","matched":191,"count":192,"drivers":{"PW":{"passes":191,"ms":57.096,"tokens":15},"PW snapshots":{"passes":191,"ms":58.258,"tokens":105},"Que":{"passes":192,"ms":14.187,"tokens":162},"PW scoped":{"passes":191,"ms":58.117,"tokens":105}},"cases":[{"name":"click-button","matched":12,"count":12,"drivers":{"PW":{"passes":12,"ms":40.415,"tokens":8.0},"PW snapshots":{"passes":12,"ms":40.066,"tokens":86.0},"Que":{"passes":12,"ms":10.242,"tokens":141.5},"PW scoped":{"passes":12,"ms":40.23,"tokens":86.0}},"url":"","key":"click-button"},{"name":"click-button-sequence","matched":11,"count":12,"drivers":{"PW":{"passes":11,"ms":76.597,"tokens":9},"PW snapshots":{"passes":11,"ms":75.52,"tokens":61},"Que":{"passes":12,"ms":14.425,"tokens":130},"PW scoped":{"passes":11,"ms":76.703,"tokens":61}},"url":"","key":"click-button-sequence"},{"name":"focus-text-2","matched":12,"count":12,"drivers":{"PW":{"passes":12,"ms":16.14,"tokens":9.0},"PW snapshots":{"passes":12,"ms":18.338,"tokens":59.0},"Que":{"passes":12,"ms":9.551,"tokens":108.0},"PW scoped":{"passes":12,"ms":18.471,"tokens":59.0}},"url":"","key":"focus-text-2"},{"name":"enter-text-2","matched":12,"count":12,"drivers":{"PW":{"passes":12,"ms":40.245,"tokens":18.0},"PW snapshots":{"passes":12,"ms":40.583,"tokens":76.0},"Que":{"passes":12,"ms":11.947,"tokens":147.0},"PW scoped":{"passes":12,"ms":40.458,"tokens":76.0}},"url":"","key":"enter-text-2"},{"name":"enter-password","matched":12,"count":12,"drivers":{"PW":{"passes":12,"ms":41.015,"tokens":16.0},"PW snapshots":{"passes":12,"ms":49.222,"tokens":96.0},"Que":{"passes":12,"ms":11.919,"tokens":163.0},"PW scoped":{"passes":12,"ms":42.006,"tokens":96.0}},"url":"","key":"enter-password"},{"name":"login-user","matched":12,"count":12,"drivers":{"PW":{"passes":12,"ms":41.018,"tokens":22.0},"PW snapshots":{"passes":12,"ms":56.844,"tokens":107.0},"Que":{"passes":12,"ms":12.576,"tokens":179.0},"PW scoped":{"passes":12,"ms":56.876,"tokens":107.0}},"url":"","key":"login-user"},{"name":"login-user-popup","matched":12,"count":12,"drivers":{"PW":{"passes":12,"ms":66.445,"tokens":24.0},"PW snapshots":{"passes":12,"ms":67.989,"tokens":342.5},"Que":{"passes":12,"ms":15.065,"tokens":236.0},"PW scoped":{"passes":12,"ms":67.1,"tokens":209.0}},"url":"","key":"login-user-popup"},{"name":"click-option","matched":12,"count":12,"drivers":{"PW":{"passes":12,"ms":91.994,"tokens":8.0},"PW snapshots":{"passes":12,"ms":92.62,"tokens":115.5},"Que":{"passes":12,"ms":18.351,"tokens":172.5},"PW scoped":{"passes":12,"ms":91.959,"tokens":115.5}},"url":"","key":"click-option"},{"name":"click-checkboxes","matched":12,"count":12,"drivers":{"PW":{"passes":12,"ms":143.44,"tokens":14.0},"PW snapshots":{"passes":12,"ms":152.238,"tokens":129.5},"Que":{"passes":12,"ms":20.283,"tokens":212.0},"PW scoped":{"passes":12,"ms":151.249,"tokens":129.5}},"url":"","key":"click-checkboxes"},{"name":"choose-list","matched":12,"count":12,"drivers":{"PW":{"passes":12,"ms":40.629,"tokens":10.5},"PW snapshots":{"passes":12,"ms":41.145,"tokens":118.5},"Que":{"passes":12,"ms":11.736,"tokens":131.5},"PW scoped":{"passes":12,"ms":41.737,"tokens":118.5}},"url":"","key":"choose-list"},{"name":"click-dialog-2","matched":12,"count":12,"drivers":{"PW":{"passes":12,"ms":57.597,"tokens":11.0},"PW snapshots":{"passes":12,"ms":57.537,"tokens":86.5},"Que":{"passes":12,"ms":16.188,"tokens":157.5},"PW scoped":{"passes":12,"ms":58.12,"tokens":86.5}},"url":"","key":"click-dialog-2"},{"name":"simple-arithmetic","matched":12,"count":12,"drivers":{"PW":{"passes":12,"ms":40.244,"tokens":22.0},"PW snapshots":{"passes":12,"ms":40.108,"tokens":85.0},"Que":{"passes":12,"ms":10.87,"tokens":145.0},"PW scoped":{"passes":12,"ms":40.2,"tokens":85.0}},"url":"","key":"simple-arithmetic"},{"name":"read-table","matched":12,"count":12,"drivers":{"PW":{"passes":12,"ms":41.385,"tokens":16.0},"PW snapshots":{"passes":12,"ms":57.921,"tokens":183.0},"Que":{"passes":12,"ms":12.434,"tokens":246.0},"PW scoped":{"passes":12,"ms":57.556,"tokens":183.0}},"url":"","key":"read-table"},{"name":"choose-date-easy","matched":12,"count":12,"drivers":{"PW":{"passes":12,"ms":975.889,"tokens":15.0},"PW snapshots":{"passes":12,"ms":992.356,"tokens":918.0},"Que":{"passes":12,"ms":450.764,"tokens":159.0},"PW scoped":{"passes":12,"ms":994.897,"tokens":851.0}},"url":"","key":"choose-date-easy"},{"name":"click-tab-2-hard","matched":12,"count":12,"drivers":{"PW":{"passes":12,"ms":120.994,"tokens":17.5},"PW snapshots":{"passes":12,"ms":118.963,"tokens":533.5},"Que":{"passes":12,"ms":26.279,"tokens":527.5},"PW scoped":{"passes":12,"ms":119.706,"tokens":294.0}},"url":"","key":"click-tab-2-hard"},{"name":"search-engine","matched":12,"count":12,"drivers":{"PW":{"passes":12,"ms":109.636,"tokens":25.0},"PW snapshots":{"passes":12,"ms":125.497,"tokens":547.5},"Que":{"passes":12,"ms":19.922,"tokens":557.0},"PW scoped":{"passes":12,"ms":124.474,"tokens":343.5}},"url":"","key":"search-engine"}],"modes":["PW","PW snapshots","Que","PW scoped"],"help":"Fresh single-session runs with rotating driver order. Time and tokens use only trials all displayed drivers passed. Each pass needs a full reward and no driver error. The initial state is matched by seed.","before":{"passes":192,"count":192,"ms":14.221,"new":14.262,"tokens":41110,"after":41110}},{"name":"Dynamic stress","matched":107,"count":108,"drivers":{"PW":{"passes":107,"ms":264.8,"tokens":11},"PW snapshots":{"passes":107,"ms":264.831,"tokens":59},"Que":{"passes":108,"ms":159.3,"tokens":74},"PW scoped":{"passes":107,"ms":265.21,"tokens":45}},"cases":[{"name":"ledger","matched":12,"count":12,"drivers":{"PW":{"passes":12,"ms":58.342,"tokens":13.0},"PW snapshots":{"passes":12,"ms":75.016,"tokens":7045.0},"Que":{"passes":12,"ms":18.675,"tokens":117.0},"PW scoped":{"passes":12,"ms":74.522,"tokens":7045.0}},"url":"","key":"ledger"},{"name":"approval-blades","matched":12,"count":12,"drivers":{"PW":{"passes":12,"ms":320.688,"tokens":20.0},"PW snapshots":{"passes":12,"ms":329.807,"tokens":181.0},"Que":{"passes":12,"ms":191.557,"tokens":193.0},"PW scoped":{"passes":12,"ms":328.138,"tokens":96.0}},"url":"","key":"approval-blades"},{"name":"approval-wrapped","matched":12,"count":12,"drivers":{"PW":{"passes":12,"ms":314.022,"tokens":20.0},"PW snapshots":{"passes":12,"ms":330.953,"tokens":181.0},"Que":{"passes":12,"ms":186.405,"tokens":197.0},"PW scoped":{"passes":12,"ms":328.586,"tokens":96.0}},"url":"","key":"approval-wrapped"},{"name":"enabled-later","matched":12,"count":12,"drivers":{"PW":{"passes":12,"ms":263.645,"tokens":11.0},"PW snapshots":{"passes":12,"ms":265.501,"tokens":62.0},"Que":{"passes":12,"ms":186.609,"tokens":68.0},"PW scoped":{"passes":12,"ms":262.428,"tokens":48.0}},"url":"","key":"enabled-later"},{"name":"covered-button","matched":12,"count":12,"drivers":{"PW":{"passes":12,"ms":266.642,"tokens":6.0},"PW snapshots":{"passes":12,"ms":276.917,"tokens":48.0},"Que":{"passes":12,"ms":188.357,"tokens":54.0},"PW scoped":{"passes":12,"ms":282.185,"tokens":35.0}},"url":"","key":"covered-button"},{"name":"guided-cover","matched":12,"count":12,"drivers":{"PW":{"passes":12,"ms":255.487,"tokens":6.0},"PW snapshots":{"passes":12,"ms":261.996,"tokens":44.0},"Que":{"passes":12,"ms":185.23,"tokens":55.0},"PW scoped":{"passes":12,"ms":264.403,"tokens":35.0}},"url":"","key":"guided-cover"},{"name":"moving-button","matched":11,"count":12,"drivers":{"PW":{"passes":11,"ms":293.995,"tokens":11},"PW snapshots":{"passes":11,"ms":296.611,"tokens":59},"Que":{"passes":12,"ms":218.444,"tokens":51},"PW scoped":{"passes":11,"ms":301.637,"tokens":45}},"url":"","key":"moving-button"},{"name":"shadow-settings","matched":12,"count":12,"drivers":{"PW":{"passes":12,"ms":108.163,"tokens":8.0},"PW snapshots":{"passes":12,"ms":108.687,"tokens":50.0},"Que":{"passes":12,"ms":13.454,"tokens":74.0},"PW scoped":{"passes":12,"ms":109.136,"tokens":39.0}},"url":"","key":"shadow-settings"},{"name":"embedded-check","matched":12,"count":12,"drivers":{"PW":{"passes":12,"ms":71.932,"tokens":12.0},"PW snapshots":{"passes":12,"ms":72.007,"tokens":39.0},"Que":{"passes":12,"ms":21.782,"tokens":113.0},"PW scoped":{"passes":12,"ms":71.957,"tokens":39.0}},"url":"","key":"embedded-check"}],"modes":["PW","PW snapshots","Que","PW scoped"],"help":"Fresh single-session runs with rotating driver order. Time and tokens use only trials all displayed drivers passed. Each pass needs a full reward and no driver error. The initial state is matched by seed.","before":{"passes":108,"count":108,"ms":157.52,"new":159.481,"tokens":10945,"after":11041}},{"name":"Additional stress","matched":71,"count":72,"drivers":{"PW":{"passes":71,"ms":292.336,"tokens":11},"PW snapshots":{"passes":71,"ms":297.885,"tokens":59},"Que":{"passes":72,"ms":190.295,"tokens":54},"PW scoped":{"passes":71,"ms":300.373,"tokens":45}},"cases":[{"name":"approval-blades","matched":24,"count":24,"drivers":{"PW":{"passes":24,"ms":314.349,"tokens":20.0},"PW snapshots":{"passes":24,"ms":331.14,"tokens":181.0},"Que":{"passes":24,"ms":177.986,"tokens":193.0},"PW scoped":{"passes":24,"ms":331.321,"tokens":96.0}},"url":"","key":"approval-blades"},{"name":"covered-button","matched":24,"count":24,"drivers":{"PW":{"passes":24,"ms":265.993,"tokens":6.0},"PW snapshots":{"passes":24,"ms":266.241,"tokens":48.0},"Que":{"passes":24,"ms":172.445,"tokens":54.0},"PW scoped":{"passes":24,"ms":280.365,"tokens":35.0}},"url":"","key":"covered-button"},{"name":"moving-button","matched":23,"count":24,"drivers":{"PW":{"passes":23,"ms":291.411,"tokens":11},"PW snapshots":{"passes":23,"ms":293.857,"tokens":59},"Que":{"passes":24,"ms":221.786,"tokens":51},"PW scoped":{"passes":23,"ms":300.373,"tokens":45}},"url":"","key":"moving-button"}],"modes":["PW","PW snapshots","Que","PW scoped"],"help":"Fresh single-session runs with rotating driver order. Time and tokens use only trials all displayed drivers passed. Each pass needs a full reward and no driver error. The initial state is matched by seed.","before":{"passes":72,"count":72,"ms":188.082,"new":188.63,"tokens":7152,"after":7152}},{"name":"Iframes, one worker","matched":102,"count":108,"drivers":{"PW":{"passes":102,"ms":92.102,"tokens":8.0},"Que":{"passes":108,"ms":24.142,"tokens":170.0}},"cases":[{"name":"siblings","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":87.915,"tokens":8.0},"Que":{"passes":6,"ms":22.244,"tokens":177.0}},"url":"","key":"siblings"},{"name":"late-blade","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":253.117,"tokens":8.0},"Que":{"passes":6,"ms":149.279,"tokens":235.0}},"url":"","key":"late-blade"},{"name":"same-site-port","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":87.888,"tokens":8.0},"Que":{"passes":6,"ms":22.416,"tokens":170.0}},"url":"","key":"same-site-port"},{"name":"cross-site","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":67.656,"tokens":8.0},"Que":{"passes":6,"ms":15.976,"tokens":146.0}},"url":"","key":"cross-site"},{"name":"remote-nested","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":79.462,"tokens":8.0},"Que":{"passes":6,"ms":21.152,"tokens":146.0}},"url":"","key":"remote-nested"},{"name":"remote-wrapper","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":80.761,"tokens":8.0},"Que":{"passes":6,"ms":22.471,"tokens":152.0}},"url":"","key":"remote-wrapper"},{"name":"sandbox","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":66.269,"tokens":8.0},"Que":{"passes":6,"ms":16.305,"tokens":152.0}},"url":"","key":"sandbox"},{"name":"scaled","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":86.868,"tokens":8.0},"Que":{"passes":6,"ms":22.461,"tokens":170.0}},"url":"","key":"scaled"},{"name":"scroll-container","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":87.016,"tokens":8.0},"Que":{"passes":6,"ms":22.523,"tokens":176.0}},"url":"","key":"scroll-container"},{"name":"shadow-owner","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":87.727,"tokens":8.0},"Que":{"passes":6,"ms":23.46,"tokens":152.0}},"url":"","key":"shadow-owner"},{"name":"temporary-mask","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":274.216,"tokens":8.0},"Que":{"passes":6,"ms":258.768,"tokens":185.0}},"url":"","key":"temporary-mask"},{"name":"replace-blade","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":150.389,"tokens":8.0},"Que":{"passes":6,"ms":39.855,"tokens":270.0}},"url":"","key":"replace-blade"},{"name":"reload-child","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":150.009,"tokens":8.0},"Que":{"passes":6,"ms":72.482,"tokens":243.0}},"url":"","key":"reload-child"},{"name":"sibling-review","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":150.163,"tokens":8.0},"Que":{"passes":6,"ms":73.814,"tokens":263.0}},"url":"","key":"sibling-review"},{"name":"three-blades","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":113.07,"tokens":8.0},"Que":{"passes":6,"ms":22.825,"tokens":170.0}},"url":"","key":"three-blades"},{"name":"remote-scaled","matched":0,"count":6,"drivers":{"PW":{"passes":0,"ms":null,"tokens":null},"Que":{"passes":6,"ms":null,"tokens":null}},"url":"","key":"remote-scaled"},{"name":"scaled-chain","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":92.662,"tokens":8.0},"Que":{"passes":6,"ms":22.675,"tokens":170.0}},"url":"","key":"scaled-chain"},{"name":"cross-site-review","matched":6,"count":6,"drivers":{"PW":{"passes":6,"ms":131.118,"tokens":8.0},"Que":{"passes":6,"ms":57.39,"tokens":239.0}},"url":"","key":"cross-site-review"}],"modes":["PW","Que"],"help":"The original single-session iframe protocol. Playwright reads only a heading and receipt. Que supplies a view, frame lists, changes and pauses. One exact save is required."}],"batches":[{"suite":"Public pages","mode":"PW","workers":4,"rounds":4,"tasks":8,"passes":32,"count":32,"ms":482.659,"low":414.317,"high":570.303,"boot":292.336,"total":772.231,"tokens":null,"rss":1084.65},{"suite":"Public pages","mode":"PW snapshots","workers":4,"rounds":4,"tasks":8,"passes":32,"count":32,"ms":535.65,"low":506.13,"high":761.057,"boot":317.566,"total":875.884,"tokens":47314.0,"rss":1129.8},{"suite":"Public pages","mode":"Que","workers":4,"rounds":4,"tasks":8,"passes":32,"count":32,"ms":497.058,"low":442.891,"high":607.794,"boot":146.921,"total":650.51,"tokens":29997.0,"rss":996.7},{"suite":"Public pages","mode":"Que brief","workers":4,"rounds":4,"tasks":8,"passes":32,"count":32,"ms":516.859,"low":445.097,"high":535.638,"boot":156.808,"total":681.799,"tokens":2910.5,"rss":1019.95},{"suite":"Public widgets","mode":"PW","workers":3,"rounds":4,"tasks":7,"passes":28,"count":28,"ms":2073.691,"low":1944.964,"high":2244.39,"boot":326.374,"total":2425.048,"tokens":null,"rss":1076.75},{"suite":"Public widgets","mode":"PW snapshots","workers":3,"rounds":4,"tasks":7,"passes":28,"count":28,"ms":2166.473,"low":2002.653,"high":2433.759,"boot":339.287,"total":2489.668,"tokens":117261.0,"rss":1118.45},{"suite":"Public widgets","mode":"Que","workers":3,"rounds":4,"tasks":7,"passes":28,"count":28,"ms":1865.26,"low":1798.269,"high":1935.495,"boot":163.428,"total":2015.497,"tokens":63144.5,"rss":1053.9},{"suite":"Public widgets","mode":"Que brief","workers":3,"rounds":4,"tasks":7,"passes":28,"count":28,"ms":1810.394,"low":1752.619,"high":1920.551,"boot":188.65,"total":1997.137,"tokens":3462.0,"rss":1042.9},{"suite":"Iframes, four workers","mode":"PW","workers":4,"rounds":3,"tasks":36,"passes":102,"count":108,"ms":3401.523,"low":3362.731,"high":3418.655,"boot":128.084,"total":3529.607,"tokens":null,"rss":null},{"suite":"Iframes, four workers","mode":"Que","workers":4,"rounds":3,"tasks":36,"passes":108,"count":108,"ms":654.417,"low":565.156,"high":661.111,"boot":128.359,"total":789.47,"tokens":null,"rss":null},{"suite":"Iframes, four workers","mode":"Que","workers":8,"rounds":3,"tasks":36,"passes":108,"count":108,"ms":526.22,"low":434.692,"high":565.178,"boot":194.272,"total":720.492,"tokens":null,"rss":null},{"suite":"Cross-site stress","mode":"Que","workers":4,"rounds":1,"tasks":120,"passes":120,"count":120,"ms":1410.132,"low":1410.132,"high":1410.132,"boot":160.041,"total":1570.173,"tokens":null,"rss":null},{"suite":"Cross-site stress","mode":"Que","workers":8,"rounds":1,"tasks":120,"passes":120,"count":120,"ms":1443.723,"low":1443.723,"high":1443.723,"boot":173.728,"total":1617.451,"tokens":null,"rss":null},{"suite":"Cross-site stress","mode":"Que","workers":12,"rounds":1,"tasks":120,"passes":120,"count":120,"ms":1411.983,"low":1411.983,"high":1411.983,"boot":185.917,"total":1597.9,"tokens":null,"rss":null},{"suite":"Cross-site stress","mode":"Que","workers":16,"rounds":1,"tasks":120,"passes":120,"count":120,"ms":1506.813,"low":1506.813,"high":1506.813,"boot":211.475,"total":1718.288,"tokens":null,"rss":null},{"suite":"Delayed jobs","mode":"Prior Que","workers":1,"rounds":4,"tasks":16,"passes":64,"count":64,"ms":2471.712,"low":2454.927,"high":2488.184,"boot":128.388,"total":2597.92,"tokens":null,"rss":433.55},{"suite":"Delayed jobs","mode":"Que","workers":1,"rounds":4,"tasks":16,"passes":64,"count":64,"ms":2339.613,"low":2310.723,"high":2423.003,"boot":141.483,"total":2481.096,"tokens":null,"rss":434.85},{"suite":"Delayed jobs","mode":"Que","workers":2,"rounds":4,"tasks":16,"passes":64,"count":64,"ms":1207.987,"low":1199.653,"high":1220.531,"boot":149.538,"total":1359.626,"tokens":null,"rss":541.75},{"suite":"Delayed jobs","mode":"Que","workers":4,"rounds":4,"tasks":16,"passes":64,"count":64,"ms":636.966,"low":626.931,"high":641.623,"boot":143.796,"total":776.615,"tokens":null,"rss":736.6},{"suite":"Delayed jobs","mode":"Que processes","workers":4,"rounds":4,"tasks":16,"passes":64,"count":64,"ms":652.889,"low":649.774,"high":664.902,"boot":258.88,"total":917.04,"tokens":null,"rss":1663.5},{"suite":"Delayed jobs","mode":"Que","workers":8,"rounds":4,"tasks":16,"passes":64,"count":64,"ms":361.101,"low":359.526,"high":364.592,"boot":177.756,"total":541.352,"tokens":null,"rss":1120.25},{"suite":"Delayed jobs","mode":"Que","workers":12,"rounds":4,"tasks":16,"passes":64,"count":64,"ms":339.776,"low":336.763,"high":344.592,"boot":224.104,"total":567.571,"tokens":null,"rss":1501.95},{"suite":"Delayed jobs","mode":"Que","workers":16,"rounds":4,"tasks":16,"passes":64,"count":64,"ms":220.528,"low":211.507,"high":227.483,"boot":233.744,"total":454.243,"tokens":null,"rss":1889.45},{"suite":"Matched receipts","mode":"PW","workers":4,"rounds":3,"tasks":16,"passes":48,"count":48,"ms":1073.323,"low":1071.373,"high":1074.834,"boot":289.264,"total":1362.587,"tokens":null,"rss":869.4},{"suite":"Matched receipts","mode":"PW snapshots","workers":4,"rounds":3,"tasks":16,"passes":48,"count":48,"ms":1113.834,"low":1094.066,"high":1135.821,"boot":295.598,"total":1409.432,"tokens":1680,"rss":871.8},{"suite":"Matched receipts","mode":"Que","workers":4,"rounds":3,"tasks":16,"passes":48,"count":48,"ms":637.814,"low":634.798,"high":640.804,"boot":149.422,"total":786.749,"tokens":960,"rss":736.5},{"suite":"Dense edits","mode":"Prior Que","workers":1,"rounds":4,"tasks":100,"passes":400,"count":400,"ms":643.514,"low":611.017,"high":664.742,"boot":121.996,"total":785.235,"tokens":null,"rss":469.0},{"suite":"Dense edits","mode":"Que","workers":1,"rounds":4,"tasks":100,"passes":400,"count":400,"ms":358.777,"low":337.711,"high":365.918,"boot":119.965,"total":478.474,"tokens":null,"rss":463.35},{"suite":"Dense edits","mode":"Que","workers":4,"rounds":4,"tasks":100,"passes":400,"count":400,"ms":157.025,"low":148.76,"high":160.675,"boot":134.902,"total":294.12,"tokens":null,"rss":869.9},{"suite":"Dense edits","mode":"Que","workers":8,"rounds":4,"tasks":100,"passes":400,"count":400,"ms":147.514,"low":142.438,"high":157.678,"boot":156.411,"total":309.193,"tokens":null,"rss":1417.8},{"suite":"Targeted reads","mode":"Que","workers":1,"rounds":3,"tasks":120,"passes":360,"count":360,"ms":51.546,"low":51.2,"high":51.554,"boot":117.92,"total":169.12,"tokens":null,"rss":417.0},{"suite":"Targeted reads","mode":"Que","workers":4,"rounds":3,"tasks":120,"passes":360,"count":360,"ms":18.393,"low":17.838,"high":18.541,"boot":124.891,"total":143.432,"tokens":null,"rss":736.4},{"suite":"Targeted reads","mode":"Que","workers":8,"rounds":3,"tasks":120,"passes":360,"count":360,"ms":13.255,"low":13.083,"high":13.448,"boot":162.553,"total":176.001,"tokens":null,"rss":1162.8}],"sha":"f5cff602ea1c9005524cb32ed60d419d9873f5cbb052540f62d57a39c99860c4","versions":{"playwright":"1.64.1","browser":"156.0.8078.4"}}</script>
+<script>
+'use strict'
+const data=JSON.parse(document.getElementById('data').textContent)
+const el=id=>document.getElementById(id)
+const num=(v,digits=1)=>v==null?'—':v.toLocaleString('en-US',{maximumFractionDigits:digits})
+const record=r=>r.passes+'/'+r.count
+const key=(kind, name='')=> {
+  const child=document.createElement(kind)
+  child.textContent=name
+  return child
+}
+const mark=(row,tag,value,cls)=> {
+  const c=key(tag,value)
+  if(cls)c.className=cls
+  row.append(c)
+  return c
+}
+function start(id,names) {
+  const table=el(id)
+  table.replaceChildren()
+  const h=table.createTHead().insertRow()
+  names.forEach(n=>mark(h,'th',n).scope='col')
+  return table.createTBody()
+}
+function paint(c,percent) {
+  const b=key('span')
+  b.className='bar'
+  b.setAttribute('aria-hidden','true')
+  b.style.width=Math.min(94,Math.max(0,percent*.94))+'%'
+  c.classList.add('cell')
+  c.append(b)
+}
+const driver=mode=>mode==='PW'?'Playwright':mode==='PW snapshots'?'PW + snapshots':mode
+const isQue=mode=>mode.startsWith('Que')?'que':''
+for(const s of data.summary) {
+  const card=key('article')
+  card.className='card'
+  const heading=key('span',driver(s.mode))
+  heading.className='meta'
+  const stats=key('div',num(s.seconds,2)+' s  ·  '+num(s.tokens)+' tokens')
+  stats.className='muted'
+  card.append(heading,key('b',record(s)),stats)
+  el('cards').append(card)
+}
+const batches=suite=>data.batches.filter(t=>t.suite===suite)
+function live() {
+  const name=el('workload').value, rows=batches(name)
+  const body=start('live-table',['Driver','Passed','Batch ms','Range ms','Start ms','Start + batch ms','Tokens'])
+  for(const v of rows) {
+    const row=body.insertRow()
+    mark(row,'th',driver(v.mode),isQue(v.mode)).scope='row'
+    for(const val of [record(v),num(v.ms),num(v.low,0)+'–'+num(v.high,0),num(v.boot),num(v.total),num(v.tokens)])
+      mark(row,'td',val)
+  }
+  const [plain,ax,normal,brief]=rows
+  const gap=100*(normal.ms/plain.ms-1)
+  el('live-detail').textContent='Que took '+num(Math.abs(gap))+'% '+(gap<0?'less':'more')+
+    ' batch time than plain Playwright. Brief returned '+num(100*(1-brief.tokens/ax.tokens))+
+    '% fewer observation tokens than full Playwright snapshots. All columns use independent medians. The range shows the fastest and slowest round.'
+}
+let metric='ms'
+for(const [i,c] of data.comparisons.entries())el('suite').append(new Option(c.name,i))
+function detail() {
+  const c=data.comparisons[Number(el('suite').value)]
+  const avail=c.modes.some(m=>c.drivers[m].tokens!=null)
+  if(metric==='tokens'&&!avail)metric='ms'
+  for(const button of document.querySelectorAll('[data-metric]')) {
+    button.setAttribute('aria-pressed',String(button.dataset.metric===metric))
+    button.disabled=button.dataset.metric==='tokens'&&!avail
+  }
+  const unit={ms:'Time in ms',tokens:'Observation tokens',passes:'Clean passes'}[metric]
+  const body=start('detail-table',[unit,metric==='passes'?'Attempts':'Pairs',...c.modes.map(driver)])
+  function add(parent,item,title) {
+    const row=parent.insertRow()
+    const th=mark(row,'th',title)
+    th.scope='row'
+    if(item.url) {
+      const a=key('a',title)
+      a.href=item.url
+      a.rel='noopener noreferrer'
+      a.target='_blank'
+      th.replaceChildren(a)
+    }
+    const pass=metric==='passes'
+    mark(row,'td',pass?item.count:item.matched)
+    const high=pass?item.count:Math.max(0,...c.modes.map(m=>item.drivers[m][metric]||0))
+    for(const m of c.modes) {
+      const actual=item.drivers[m][metric]
+      const val=pass?actual+'/'+item.count:num(actual)
+      const cell=mark(row,'td',val,isQue(m))
+      if(actual!=null&&high>0)paint(cell,actual/high*100)
+    }
+  }
+  for(const item of c.cases)add(body,item,item.name)
+  add(el('detail-table').createTFoot(),c,metric==='passes'?'All attempts':'All matched trials')
+  el('legend').replaceChildren(...c.modes.map(m=>{
+    const span=key('span',driver(m)+' ')
+    span.append(key('b',c.drivers[m].passes+'/'+c.count))
+    return span
+  }))
+  el('help').textContent=c.help+' Bars are scaled within each row. '+
+    (metric==='passes'?'Higher is better.':'Lower is better. A dash marks an unmeasured value or no common success.')
+}
+el('workload').onchange=()=>{
+  live()
+  el('suite').value=String(data.comparisons.findIndex(c=>c.name===el('workload').value))
+  detail()
+}
+el('suite').onchange=detail
+for(const button of document.querySelectorAll('[data-metric]'))button.onclick=()=>{
+  metric=button.dataset.metric
+  detail()
+}
+const choices={
+  'Delayed jobs':'Each job waits for a document and an asynchronous receipt. The process comparison uses four independent browsers. The other Que rows share one browser.',
+  'Matched receipts':'Four workers per driver, with identical local delays and an exact receipt assertion.',
+  'Dense edits':'Each job fills, clicks and checks a receipt on a preloaded page with 1,450 rows of text and buttons.',
+  'Targeted reads':'Each job finds a button on a preloaded page and verifies the returned reference.',
+  'Cross-site stress':'Six site-isolation scenarios with 20 seeds each. These timings include browser navigation and the confirmed receipt.'
+}
+for(const k of Object.keys(choices))el('jobs').append(new Option(k,k))
+function scale() {
+  const name=el('jobs').value
+  const rows=batches(name)
+  const body=start('scale-table',['Driver','Workers','Passed','Batch ms','Start ms','Jobs/s','RSS MiB'])
+  const peak=Math.max(...rows.map(v=>v.tasks/v.ms))
+  for(const v of rows) {
+    const row=body.insertRow()
+    mark(row,'th',driver(v.mode),isQue(v.mode)).scope='row'
+    for(const val of [v.workers,record(v),num(v.ms),num(v.boot)])mark(row,'td',val)
+    paint(mark(row,'td',num(1000*v.tasks/v.ms),isQue(v.mode)),100*(v.tasks/v.ms)/peak)
+    mark(row,'td',num(v.rss,0))
+  }
+  el('scale-detail').textContent=rows[0].tasks+' jobs per batch. '+choices[name]+
+    ' RSS sums the browser process tree after the run. Shared memory may be counted more than once.'
+}
+el('jobs').onchange=scale
+el('versions').textContent='Playwright '+data.versions.playwright+'  ·  Chromium '+data.versions.browser+'  ·  Research build '+data.sha.slice(0,12)
+live()
+detail()
+scale()
+</script>
+</body>
+</html>

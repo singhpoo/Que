@@ -1,0 +1,79 @@
+# Que controls
+
+Use these commands with the [native agent protocol](NATIVE.md). An unquoted integer is a reference. Quote a numeric control name. References are valid only in their current document.
+
+## Find controls and inspect state
+
+```text
+find role button name Save
+find within 17 role button contains sav nth 0
+find label "Account number"
+find placeholder "Enter an address"
+find testid submit-order
+find role button name Submit wait 3000
+find role dialog name Review gone 3000
+get 21
+```
+
+`find` accepts pairs of filters. Combine filters to narrow the search. Results come from the rendered index in the selected document. Hidden elements, unindexed containers and virtualized rows outside the DOM are unavailable.
+
+| Filter | Match |
+|---|---|
+| `role`, `name` | Exact compact role or name |
+| `contains` | Case-insensitive substring of the name |
+| `text` | Exact normalized rendered text |
+| `label` | Associated label, ARIA label or resolved ARIA label reference |
+| `placeholder`, `alt`, `title`, `testid` | Exact attribute value. The test identifier uses `data-testid`. |
+| `within` | Descendants of a numeric reference |
+| `nth` | Zero-based match in document order |
+
+A `QUERY` line contains JSON. The count covers all matches before applying `nth`. The response includes up to 20 hits, or a single hit when `nth` is set.
+
+```text
+QUERY {"count":1,"hits":[{"id":21,"name":"Save","role":"button"}]}
+DONE
+```
+
+Append `wait ms` to wait for a hit, including the requested `nth` if present. Append `gone ms` to wait for zero matches. Omit `nth` for `gone`. A viewport-only index cannot prove absence. Timed finds accept 0 through 10,000 ms. They wake on mutations and periodically check properties that can change without an event.
+
+Read any `QUERY` line even on `PAUSE new_ui`. A satisfied read is consumed. If a different control interrupted the wait before a match, the pending steps still include the wait. Inspect the changes before resuming. A timeout yields `effect_timeout`.
+
+Use `text ref` to read rendered text from a single row with line breaks and spacing preserved. Parse the JSON object after `QUERY ` and read its `text` field. This is useful for copying a preformatted block. For controls, use `get ref` instead.
+
+`get ref` reports the current row plus `enabled`, `editable`, `visible`, `focused`, checked state where applicable, and `box` with x, y, width and height in viewport CSS pixels. Password values stay masked. A visible row may be outside the viewport or behind an overlay. Actions still hit-test the target. The `find`, `get` and `text` queries can be used while a batch is held.
+
+## Interact
+
+| Command | Behavior |
+|---|---|
+| `focus ref`, `blur ref`, `selecttext ref` | Focus, blur or select the target's text. |
+| `check ref`, `uncheck ref` | Skip an already satisfied checkbox or click to change it. A radio can be checked. Mixed state pauses with `mixed_state` before dispatch. A sent click without the requested checked value can return `check_unconfirmed`. Inspect the state and cancel before deciding whether to retry. Other controls pause with `not_checkable`. Follow with a state wait to verify the result, especially for custom controls. |
+| `press Ctrl+a`, `press Shift+Tab` | Press and release a chord. Use Control, Meta, Shift or Alt. Ctrl, Cmd and Option are aliases. Keyboard shortcuts depend on the browser and page. |
+| `keydown Shift`, `keyup Shift` | Hold or release one key across commands. A held modifier also applies to click and pointer movement. |
+| `dblclick ref`, `rightclick ref` | Double-click or dispatch a secondary click. Before the second click, recheck the original target to avoid clicking through a newly opened panel. |
+| `down x y [button]`, `up x y [button]` | Hold or release a single mouse button. Use left (default), middle or right. Use `move x y` between them. |
+| `drag source destination` | Drag between two references or unique names. Both targets must fit in the same viewport. The four-coordinate form still works. |
+
+Shifted ASCII punctuation follows a US keyboard layout. The key vocabulary includes single characters, Space, Enter, Tab, Escape, Backspace, Delete, Insert, Home, End, PageUp, PageDown, the four arrow keys and F1 through F12. A page can intercept these events. Declared holds persist across batches. After cancelling a batch that had a pending release, explicitly release any held button or key before continuing.
+
+## Wait for changes
+
+```text
+click Save;wait hidden Saving 3000;wait visible Saved
+check Urgent;wait checked Urgent
+wait enabled Submit 5000
+wait url "/orders/" 3000
+wait load
+wait 250
+```
+
+- `wait condition refOrName [ms]` supports visible, hidden, enabled, disabled, editable, focused, checked and unchecked. Visibility accepts any matching row. Hidden requires all matching rows to be absent or hidden. A missing match on a partial viewport returns `partial_view`. Scroll to the target or request `full` before drawing a conclusion. Other conditions require a unique match.
+- `wait url substring [ms]` checks the active document URL. `wait load [ms]` checks for a complete document. Full navigation still interrupts a batch.
+- `wait ms` waits for a fixed duration. Prefer a visible condition when a specific outcome is known.
+- Conditions default to 2,000 ms. Durations are whole milliseconds from 0 through 10,000. The batch deadline still applies.
+
+A wait returns accumulated changes. Newly interactive UI interrupts a wait before the next action can execute. Inspect the changes and use `resume` to retry the held wait or `cancel` to replan. A timeout yields `PAUSE effect_timeout`. Resuming starts a fresh timeout.
+
+## Verify
+
+After building the binary, run `python3 test/controls.py -v`. To select a debug binary, run `QUE_BINARY=target/debug/que python3 test/controls.py -v`. These tests use local offline Chromium fixtures.

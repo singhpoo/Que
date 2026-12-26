@@ -1,0 +1,434 @@
+//! Standalone context switches. Never carry an unexecuted batch into a new document.
+use super::*;
+use std::collections::BTreeMap;
+
+// Breadth first keeps existing direct-child numbers stable. Index zero is main.
+fn hierarchy(tree: &V) -> Vec<(&V, usize)> {
+    let mut nodes = vec![(tree, 0)];
+    let mut i = 0;
+    while i < nodes.len() {
+        if let Some(children) = nodes[i].0["childFrames"].as_array() {
+            nodes.extend(children.iter().map(|child| (child, i)));
+        }
+        i += 1;
+    }
+    nodes
+}
+
+// A target may have its own local subtree. Route DOM commands to the
+// same renderer as pointer input. Screenshots use full page coordinates.
+#[derive(Clone, Default)]
+pub(super) struct Route {
+    pub session: String,
+    // From the immediate owner to the top page, (frame ID, parent session).
+    pub owners: Vec<(String, String)>,
+}
+struct Entry {
+    id: String,
+    route: Route,
+    parent: usize,
+    frame: V,
+}
+
+pub(super) fn frame<'a>(tree: &'a V, selected: Option<&str>) -> Result<&'a V> {
+    let Some(selected) = selected else {
+        return Ok(&tree["frame"]);
+    };
+    hierarchy(tree)
+        .into_iter()
+        .find(|(n, _)| n["frame"]["id"] == selected)
+        .map(|(n, _)| &n["frame"])
+        .ok_or("frame detached, switch to frame main".into())
+}
+
+pub(super) async fn translate(tab: &Tab, c: &mut Pipe, args: &mut V) -> Result<Option<V>> {
+    if tab.frame.is_some() && tab.route.owners.is_empty() {
+        return Err("missing frame route".into());
+    }
+    // Capture coordinates relative to the current renderer at the first
+    // process boundary. Always traverse ALL remaining owners before dispatch.
+    let mut local = None;
+    for (i, (id, session)) in tab.route.owners.iter().enumerate() {
+        if local.is_none() && *session != tab.route.session && args["type"].is_string() {
+            local = Some(args.clone());
+        }
+        translate_owner(session, c, args, id, i + 1 == tab.route.owners.len()).await?;
+    }
+    Ok(local)
+}
+
+async fn translate_owner(
+    s: &str,
+    c: &mut Pipe,
+    args: &mut V,
+    frame: &str,
+    root: bool,
+) -> Result<()> {
+    let owner = c
+        .send(s, "DOM.getFrameOwner", json!({"frameId":frame}))
+        .await?;
+    let object = c
+        .send(
+            s,
+            "DOM.resolveNode",
+            json!({"backendNodeId":owner["backendNodeId"]}),
+        )
+        .await?;
+    let obj = &object["object"]["objectId"];
+    let pos=c.send(s,"Runtime.callFunctionOn",json!({"objectId":obj,
+        "functionDeclaration":r#"function(x,y,clip,root) {
+            const r=this.getBoundingClientRect();
+            if (!this.offsetWidth || !this.offsetHeight || !r.width || !r.height) return null;
+            // A bounding box is only an invertible coordinate map for positive,
+            // axis-aligned scales and translations. Reject other transforms.
+            for(let e=this;e;e=e.parentElement||e.getRootNode().host){
+              const style=getComputedStyle(e)
+              if(!clip&&(style.opacity==='0'||e.inert||e.getAttribute('aria-hidden')==='true'))return null
+              if(style.perspective!=='none'||style.rotate!=='none'||
+                 (style.scale!=='none'&&style.scale.split(' ').some(n=>parseFloat(n)<=0)))return null
+              if(style.transform!=='none'){
+                const m=new DOMMatrixReadOnly(style.transform)
+                if(!m.is2D||m.b||m.c||m.a<=0||m.d<=0)return null
+              }
+            }
+            const sx=r.width/this.offsetWidth, sy=r.height/this.offsetHeight;
+            const style=getComputedStyle(this)
+            const left=r.left+(this.clientLeft+parseFloat(style.paddingLeft))*sx
+            const top=r.top+(this.clientTop+parseFloat(style.paddingTop))*sy
+            const px=left+x*sx,py=top+y*sy
+            if(clip)return [px+(root?scrollX:0),py+(root?scrollY:0),sx,sy]
+            if(x<0||y<0||x>=this.clientWidth||y>=this.clientHeight)return null
+            for(let e=this;e;e=e.getRootNode().host){
+              if(e.getRootNode().elementFromPoint(px,py)!==e)return null
+            }
+            return [px,py]
+        }"#,
+        "arguments":[{"value":args["x"]},{"value":args["y"]},{"value":args["width"].is_number()},{"value":root}],
+        "returnByValue":true})).await;
+    c.send(s, "Runtime.releaseObject", json!({"objectId":obj}))
+        .await?;
+    let pos = pos?;
+    for (i, key) in ["x", "y"].iter().enumerate() {
+        args[*key] = json!(pos["result"]["value"][i].as_f64().ok_or("occluded")?);
+        let size = ["width", "height"][i];
+        if args[size].is_number() {
+            args[size] =
+                json!(num(args, size)? * pos["result"]["value"][i + 2].as_f64().ok_or("occluded")?);
+        }
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+pub(super) struct Manager {
+    pub active: Option<u64>,
+    pub offline: bool,
+    targets: BTreeMap<u64, String>,
+    next: u64,
+    frames: Vec<Entry>,
+    sessions: HashMap<(u64, String), String>,
+    saved: HashMap<(u64, Option<String>), Tab>,
+}
+// Returning to a known context yields just its changes. A document
+// replacement invalidates the saved references and requires a fresh view.
+async fn activate(tab: &mut Tab, c: &mut Pipe) -> Result<V> {
+    let mut view = tab.read(c, !tab.view.initialized).await?;
+    if view["refresh"].is_string() {
+        view = tab.read(c, true).await?;
+    }
+    if let Some(mut original) = tab.preview_base.take()
+        && view["nodes"].is_null()
+        && original.doc == tab.view.doc
+    {
+        // Previews did not change the caller's active frame. Rebase the
+        // main document on its last delivered snapshot when they switch.
+        let mut combined = original.update(tab.view.rows.clone(), ReadMode::Changes, false);
+        combined["revision"] = json!(tab.view.rev);
+        combined["reason"] = view["reason"].take();
+        if view["viewport"] == true {
+            combined["viewport"] = json!(true);
+        }
+        view = combined;
+    }
+    Ok(view)
+}
+impl Manager {
+    // While a child is selected, watch for a new top-level panel or sibling
+    // frame before allowing the next input. Do not consume the main view.
+    pub(super) async fn preview_main(&mut self, c: &mut Pipe, key: u64, after: bool) -> Result<V> {
+        let Some(main) = self.saved.get_mut(&(key, None)) else {
+            return Ok(V::Null);
+        };
+        if !main.view.initialized {
+            return Ok(V::Null);
+        }
+        let floor = c.next_ref.unwrap_or(0);
+        let expr = if after {
+            format!("surface.afterFrame({floor})")
+        } else {
+            format!("surface.take(false,0,null,{floor})")
+        };
+        let packet = main.eval(c, &expr, true).await?;
+        if packet.is_null() {
+            return Ok(V::Null);
+        }
+        if main.preview_base.is_none() {
+            main.preview_base = Some(main.view.clone());
+        }
+        main.apply(c, packet, ReadMode::Changes, false)
+    }
+
+    async fn discover(&mut self, c: &mut Pipe, tab: &Tab, key: u64) -> Result<Vec<Entry>> {
+        let (root, targets) = tokio::try_join!(
+            c.send(&tab.session, "Page.getFrameTree", json!({})),
+            c.send("", "Target.getTargets", json!({}))
+        )?;
+        let remote: Vec<_> = targets["targetInfos"]
+            .as_array()
+            .ok_or("missing target list")?
+            .iter()
+            .filter(|v| v["type"] == "iframe")
+            .collect();
+        // Only follow target edges from this page's verified frame tree.
+        self.sessions.retain(|(tab_id, id), _| {
+            *tab_id != key || remote.iter().any(|t| t["targetId"] == *id)
+        });
+        let mut result = Vec::new();
+        let mut seen = HashSet::new();
+        let mut queue = std::collections::VecDeque::from([(
+            root["frameTree"].clone(),
+            0,
+            Route {
+                session: tab.session.clone(),
+                owners: vec![],
+            },
+        )]);
+        while let Some((mut node, parent, mut route)) = queue.pop_front() {
+            let id = strfield(&node["frame"], "id")?.to_owned();
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            let index = result.len();
+            if index > 0 {
+                route.owners.insert(0, (id.clone(), route.session.clone()));
+                if node["remote"] == true {
+                    let cache_key = (key, id.clone());
+                    let sid = if let Some(s) = self.sessions.get(&cache_key) {
+                        s.clone()
+                    } else {
+                        let a = c
+                            .send(
+                                "",
+                                "Target.attachToTarget",
+                                json!({"targetId":id,"flatten":true}),
+                            )
+                            .await?;
+                        let s = strfield(&a, "sessionId")?.to_owned();
+                        c.send(&s, "Runtime.enable", json!({})).await?;
+                        if self.offline {
+                            c.send(&s, "Network.enable", json!({})).await?;
+                            c.send(&s,"Network.emulateNetworkConditions",json!({"offline":true,"latency":0,"downloadThroughput":-1,"uploadThroughput":-1})).await?;
+                        }
+                        self.sessions.insert(cache_key, s.clone());
+                        s
+                    };
+                    let mut tree = c.send(&sid, "Page.getFrameTree", json!({})).await?;
+                    node = tree["frameTree"].take();
+                    if node["frame"]["id"] != id {
+                        return Err("frame changed, list frames again".into());
+                    }
+                    route.session = sid;
+                }
+            }
+            if let Some(children) = node["childFrames"].as_array_mut() {
+                for child in children.drain(..) {
+                    queue.push_back((child, index, route.clone()))
+                }
+            }
+            for t in &remote {
+                if t["parentFrameId"] == id {
+                    queue.push_back((
+                        json!({"remote":true,"frame":{"id":t["targetId"]}}),
+                        index,
+                        route.clone(),
+                    ));
+                }
+            }
+            result.push(Entry {
+                id,
+                route,
+                parent,
+                frame: node["frame"].take(),
+            });
+        }
+        Ok(result.into_iter().skip(1).collect())
+    }
+    // Limit discovery to tabs we created and their popup descendants.
+    async fn list(&mut self, c: &mut Pipe) -> Result<V> {
+        let live = c.send("", "Target.getTargets", json!({})).await?;
+        let info = live["targetInfos"].as_array().ok_or("no targets")?;
+        for item in info {
+            if item["type"] != "page"
+                || !self.targets.values().any(|id| item["openerId"] == *id)
+                || self.targets.values().any(|id| item["targetId"] == *id)
+            {
+                continue;
+            }
+            self.next += 1;
+            self.targets
+                .insert(self.next, strfield(item, "targetId")?.to_owned());
+        }
+        let mut rows = vec![];
+        self.targets.retain(|key,t|{
+            if let Some(row)=info.iter().find(|r|r["targetId"]==*t){
+                rows.push(json!({"tab":key,"active":self.active==Some(*key),"title":row["title"],"url":row["url"]}));
+                true
+            }else{false}
+        });
+        Ok(json!(rows))
+    }
+
+    pub(super) async fn run(
+        &mut self,
+        c: &mut Pipe,
+        tabs: &mut HashMap<u64, Tab>,
+        key: u64,
+        s: &V,
+    ) -> Result<(String, V)> {
+        let k = strfield(s, "kind")?;
+        if self.active.is_none() {
+            self.targets.insert(key, tabs[&key].target_id.clone());
+            self.next = key;
+            self.active = Some(key);
+        }
+        if matches!(k, "frames" | "frame") {
+            let tab = tabs.get_mut(&key).ok_or("unknown tab")?;
+            if k == "frames" {
+                self.frames = self.discover(c, tab, key).await?;
+                let mut rows = vec![];
+                for (index, entry) in self.frames.iter().enumerate() {
+                    let f = &entry.frame;
+                    let parent = entry.parent;
+                    // Keep the unfiltered index so frame N always selects the
+                    // original CDP frame, even when its ancestors are omitted.
+                    if s["suffix"].as_str().is_some_and(|suffix| {
+                        !f["url"].as_str().is_some_and(|url| url.ends_with(suffix))
+                    }) {
+                        continue;
+                    }
+                    rows.push(json!({"frame":index+1,"parent":parent,"name":f["name"],"url":f["url"],"active":tab.frame.as_deref()==f["id"].as_str()}));
+                }
+                self.saved.retain(|(id, name), _| {
+                    *id != key
+                        || name
+                            .as_ref()
+                            .is_none_or(|n| self.frames.iter().any(|e| &e.id == n))
+                });
+                return Ok((format!("FRAMES {}", json!(rows)), V::Null));
+            }
+            let (selected, route) = if s["index"] == "main" {
+                (None, Route::default())
+            } else {
+                let n = s["index"].as_u64().ok_or("use frame N or frame main")?;
+                let e = self
+                    .frames
+                    .get(n.wrapping_sub(1) as usize)
+                    .ok_or("list frames first")?;
+                (Some(e.id.clone()), e.route.clone())
+            };
+            // Construct the replacement view separately so a detached or remote
+            // frame cannot leave the caller stranded in a broken world.
+            if selected == tab.frame && route.session == tab.route.session {
+                return Ok((format!("FRAME {}", s["index"]), activate(tab, c).await?));
+            }
+            let mut next = self
+                .saved
+                .remove(&(key, selected.clone()))
+                .unwrap_or_else(|| Tab {
+                    session: tab.session.clone(),
+                    frame: selected,
+                    ..Default::default()
+                });
+            if next.route.session != route.session {
+                next.world = None;
+                next.loader.clear();
+            }
+            next.route = route;
+            let view = activate(&mut next, c).await?;
+            std::mem::swap(&mut tab.frame, &mut next.frame);
+            std::mem::swap(&mut tab.route, &mut next.route);
+            std::mem::swap(&mut tab.view, &mut next.view);
+            std::mem::swap(&mut tab.world, &mut next.world);
+            std::mem::swap(&mut tab.loader, &mut next.loader);
+            self.saved.insert((key, next.frame.clone()), next);
+            return Ok((format!("FRAME {}", s["index"]), view));
+        }
+        let rows = self.list(c).await?;
+        if k == "tabs" {
+            return Ok((format!("TABS {rows}"), V::Null));
+        }
+        let context = tabs[&key].context.clone();
+        let selected = match k {
+            "newtab" => {
+                let mut args = json!({"url":"about:blank"});
+                if !context.is_empty() {
+                    args["browserContextId"] = json!(context);
+                }
+                let target = c.send("", "Target.createTarget", args).await?;
+                self.next += 1;
+                self.targets
+                    .insert(self.next, strfield(&target, "targetId")?.to_owned());
+                self.next
+            }
+            "closetab" => *self
+                .targets
+                .keys()
+                .find(|&&n| n != key)
+                .ok_or("cannot close last tab, use quit")?,
+            "tab" => s["index"].as_u64().ok_or("use tab N")?,
+            _ => return Err("unknown context command".into()),
+        };
+        let target = self.targets.get(&selected).ok_or("unknown tab")?;
+        if let std::collections::hash_map::Entry::Vacant(entry) = tabs.entry(selected) {
+            let a = c
+                .send(
+                    "",
+                    "Target.attachToTarget",
+                    json!({"targetId":target,"flatten":true}),
+                )
+                .await?;
+            let tab = Tab {
+                session: strfield(&a, "sessionId")?.to_owned(),
+                target_id: target.clone(),
+                context,
+                ..Default::default()
+            };
+
+            tab.setup(
+                c,
+                &json!({"width":1280,"height":720,"scale":1}),
+                self.offline,
+            )
+            .await?;
+            entry.insert(tab);
+        }
+        let active = tabs.get_mut(&selected).ok_or("unknown tab")?;
+        active.cmd(c, "Page.bringToFront", json!({})).await?;
+        let view = activate(active, c).await?;
+        if k == "closetab" {
+            if let Some(old) = self.targets.get(&key) {
+                c.send("", "Target.closeTarget", json!({"targetId":old}))
+                    .await?;
+            }
+            self.targets.remove(&key);
+            self.sessions.retain(|(id, _), _| *id != key);
+        }
+        self.active = Some(selected);
+        self.frames.clear();
+        self.saved
+            .retain(|(id, _), _| self.targets.contains_key(id));
+        tabs.retain(|id, _| self.targets.contains_key(id));
+
+        Ok((format!("TAB {selected}"), view))
+    }
+}

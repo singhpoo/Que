@@ -1,0 +1,10 @@
+{
+  "name": "que",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Optional tooling for Que's browser benchmarks",
+  "devDependencies": {
+    "playwright": "1.64.1",
+    "tiktoken": "1.0.22"
+  }
+}

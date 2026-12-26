@@ -1,0 +1,46 @@
+# Session, file and navigation commands
+
+Use the [agent protocol](NATIVE.md) with a Chromium executable set in `CHROMIUM_PATH`.
+The host can opt into a persistent profile, file uploads and downloads independently.
+By default the profile is disposable and both file transfer commands are disabled. On macOS the native driver launches disposable profiles with Chromium’s `--use-mock-keychain` test flag. A persistent profile keeps its normal browser storage settings.
+
+| Environment variable | What it enables |
+|---|---|
+| `BROWSER_PROFILE` | A dedicated Chromium user data directory reused across launches. Start one process per directory. Chromium decides which cookies and site data persist. |
+| `BROWSER_UPLOADS` | An existing directory containing files that the host has approved for upload. Every ordinary file directly inside this directory may be sent to a website. |
+| `BROWSER_DOWNLOADS` | A dedicated output directory for Chromium downloads. Files are saved automatically after the site starts a download. |
+
+Use separate absolute directories without nesting. The driver creates the profile
+and download directories when they do not exist. Keep the upload directory under
+trusted host control throughout the session. Leave the browser's own user profile
+alone and create a separate agent profile. Treat downloaded files as untrusted.
+The directory checks apply to these commands. They do not sandbox the browser
+or restrict the URLs an agent can open.
+
+## Example
+
+Assume the host has staged `receipt.pdf` inside `BROWSER_UPLOADS`, granted a
+download directory and opened a page containing a labeled file control.
+
+```text
+upload Evidence receipt.pdf
+click Export
+downloads statement.csv
+```
+
+Send each line after the prior batch finishes. A newly opened review panel will
+pause execution. Inspect the returned rows and resume or cancel before sending
+another action. The `downloads` command also works during a pause.
+
+| Command | Result |
+|---|---|
+| `upload ref file [file ...]` | Select up to 32 files on a live, enabled file input. Multiple files require the HTML `multiple` attribute. Use a basename such as `"signed copy.pdf"`. Directories, symlinks and paths are rejected. The site controls submission. |
+| `downloads` | List new ordinary files in the output directory as JSON, with names and byte counts. The list skips existing filenames, dotfiles and Chromium partial files. Use a directory reserved for this process. |
+| `downloads filename` | Wait up to three seconds for the requested new file, returning the list or a `download_timeout` pause. A large transfer can outlast this check. Inspect again with `downloads`. |
+| `url` and `title` | Read the URL and document title of the selected document as JSON strings. |
+| `back`, `forward` and `reload` | Navigate in the main document and return a fresh snapshot. Start a batch with the navigation command. A missing history entry pauses with `no_history`. |
+| `image x y width height` | Return a PNG region in CSS pixels relative to the selected viewport. Use integer coordinates and positive dimensions, with an area up to 2.5 million CSS pixels. |
+
+Use `quit` to close Chromium cleanly and allow profile data to flush. Run
+`python3 test/workflow.py -v` to test these commands offline against local
+fixtures. Set `QUE_BINARY` to test a particular build.

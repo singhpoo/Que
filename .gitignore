@@ -1,0 +1,17 @@
+/target/
+/bin/
+/dist/
+.cache/
+.venv/
+node_modules/
+__pycache__/
+*.py[cod]
+*.tgz
+.DS_Store
+.env
+.env.*
+/benchmarks/runs/
+/benchmarks/*.csv
+/benchmarks/*.json
+/test-results/
+/playwright-report/

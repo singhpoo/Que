@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Local order review</title>
+<h1>Order A17</h1>
+<button id="review">Review</button>
+<aside aria-label="Order review" hidden>
+  <h2>Order A17</h2>
+  <label><input type="checkbox"> Verified</label>
+  <button id="confirm">Confirm</button>
+</aside>
+<output>Draft A17</output>
+<script>
+  const panel = document.querySelector('aside')
+  const receipt = document.querySelector('output')
+  document.querySelector('#review').onclick = () => { panel.hidden = false }
+  document.querySelector('#confirm').onclick = () => {
+    if (panel.querySelector('input').checked) {
+      setTimeout(() => { receipt.textContent = 'Approved A17' }, 80)
+    }
+  }
+</script>
+</html>

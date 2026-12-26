@@ -1,0 +1,5 @@
+open "data:text/html,<button onclick='panel.hidden=false'>Edit</button><aside id=panel hidden aria-label='Edit customer'><label>Name<input id=customer></label><button onclick=\"receipt.textContent='Saved '+customer.value\">Save</button><output id=receipt></output></aside>"
+click Edit
+fill Name "Taylor"
+click Save
+expect status "Saved Taylor"

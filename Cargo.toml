@@ -1,0 +1,21 @@
+[package]
+name = "que"
+version = "0.1.0"
+edition = "2024"
+description = "Browser automation for AI agents with incremental UI changes and guarded input"
+repository = "https://github.com/singhpoo/Que"
+publish = false
+
+[dependencies]
+command-fds = "0.3"
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["rt", "time", "net", "io-util", "macros", "sync"] }
+
+[profile.release]
+lto = "thin"
+strip = true
+opt-level = "s"
+
+[features]
+diagnostics = []

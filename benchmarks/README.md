@@ -1,0 +1,62 @@
+# Que benchmarks
+
+[Interactive comparison](comparison.html) · [Que test guide](../TESTING.md) · [Async sessions](../PARALLEL.md)
+
+The benchmarks run scripted tasks on a common Chromium headless shell. They measure driver behavior, task completion and observation volume. Model reasoning and generation time are outside these measurements.
+
+## Run locally
+
+First build Que and install the optional benchmark dependencies from the repository root. The native driver alone does not need these Node.js packages. Use Python 3.11+ and Node.js 22+ for this suite.
+
+```sh
+sh build.sh --locked
+npm ci --ignore-scripts
+export FRAME_HEADLESS_SHELL="/absolute/path/to/chrome-headless-shell"
+cd benchmarks
+python3 bench.py receipts slow pw:4 shared:4 pw-ax:4 --tokens --rounds 3
+node frames.mjs portal all 1 1 shared:4 pw:4
+python3 parent_guard.py hold 6 4
+```
+
+Use a new run name each time. The scripts write local JSON into `benchmarks/runs/`. The [launcher](isolated-shell.sh) requires a Chromium headless shell and requests site isolation and a mock Keychain. It has no fallback to a desktop browser or personal profile.
+
+- [bench.py](bench.py) creates local fixtures, warms the requested contexts and feeds independent jobs to available slots. `slow` adds a network delay and an asynchronous receipt. `fast` removes those delays. `large` adds 360 text/button pairs. `dense` and `queries` time operations on preloaded pages. Use `--jobs` to change the job count and `--trace` for command counts, elapsed microseconds and response bytes. Concurrent commands overlap.
+- `shared:N` uses Que with N workers. `separate:N` runs N separate Que processes. `pw:N` uses Playwright locators. `pw-ax:N` adds full accessibility snapshots. The runner rotates the starting order each round. `--tokens` measures returned observation text after the timer stops.
+- [frames.mjs](frames.mjs) runs the [portal fixtures](portal.mjs) with [matched task logic](solve.mjs). Specify `all`, `remote` or `depth`, followed by repetitions, rounds and driver modes. Each attempt must leave a single save receipt for the intended resource.
+- [parent_guard.py](parent_guard.py) verifies that a parent review panel interrupts queued child input. The numbers are repetitions per worker and worker count. Any unintended second action fails the check.
+- Use only trusted local archives with `--baseline`. The `prior` and `prior-shared` modes extract and execute `bin/que` from the supplied archive.
+
+For an additional local scalability test, run these commands one at a time.
+
+```sh
+python3 bench.py scale slow shared:1 shared:2 shared:4 separate:4 shared:8 shared:16 --rounds 4
+python3 bench.py dense dense shared:1 shared:4 shared:8 --jobs 100 --rounds 4 --trace
+python3 bench.py queries queries shared:1 shared:4 shared:8 --jobs 120 --native-wait --rounds 3
+node frames.mjs remote remote 20 1 shared:4 shared:8 shared:12
+```
+
+## Optional live websites
+
+Review [the target sites](sites.py), [dynamic checks](dynamic.py) and [Playwright comparator](playwright.mjs) first. These tasks read public pages, edit unsent demo fields, inspect dialogs and interact with local demo state. They do not sign in or submit forms. Live content, bandwidth and rate limits vary.
+
+```sh
+python3 bench.py pages live shared:4:dom pw:4:dom shared:4:dom:brief pw-ax:4:dom --rounds 4 --tokens --native-wait
+python3 bench.py widgets dynamic pw:3 shared:3:brief pw-ax:3 shared:3 --rounds 4 --tokens --native-wait
+```
+
+The first set waits for DOMContentLoaded. The second waits for load, including the frame examples. `brief` samples up to 32 rows on the first read. Each subsequent input still checks for changed controls. The benchmark runs known tasks and can search the full index. An agent exploring an unfamiliar site may need additional reads.
+
+## Recorded checks
+
+The Que 0.1.0 package was checked on Apple Silicon macOS against Playwright 1.64.1 with fresh Chromium contexts. These are local measurements. The delayed workload uses three rotating rounds of 16 jobs at four workers. The live rows are single-round smoke tests with Que brief mode. Batch time excludes browser startup and teardown.
+
+| Workload | Playwright | Que | Playwright batch | Que batch |
+|---|---:|---:|---:|---:|
+| Delayed receipts | 48/48 | 48/48 | 1,075 ms | 639 ms |
+| Portal frames | 17/18 | 18/18 | 2,599 ms | 336 ms |
+| Public pages | 8/8 | 8/8 | 551 ms | 659 ms |
+| Dynamic widgets | 7/7 | 7/7 | 2,231 ms | 1,744 ms |
+
+The portal totals include a Playwright timeout on a scaled cross-site iframe. They cannot establish a speed ratio for successful interactions. The separate parent-panel race passed 24/24 with zero unintended receipts.
+
+The [interactive report](comparison.html) preserves the larger research run before the package rename and the most recent brief-view optimization. Download the HTML file and open it locally. It includes 450 scored single-session attempts per driver, repeated public trials and frame comparisons. The original WebGames and MiniWoB++ datasets and raw transcripts are outside this source package. The named release matched all 264 checked response payloads against the research build, excluding client-generated request IDs.

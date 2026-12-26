@@ -1,0 +1,699 @@
+// Runs in a private Chromium isolated world. Never evaluate caller-supplied code.
+;(() => {
+  const refs = new WeakMap()
+  const stride = globalThis.refStep || 1
+  let next = globalThis.firstRef || 0,
+    live = new Map()
+  const id = (e) => {
+    if (!refs.has(e)) refs.set(e, next += stride)
+    return refs.get(e)
+  }
+  const tidy = (str) =>
+    String(str ?? '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 1200)
+  const roles = {
+    button: 'button',
+    textarea: 'textbox',
+    select: 'combobox',
+    a: 'link',
+    summary: 'button',
+    dialog: 'dialog',
+    aside: 'panel',
+    nav: 'navigation',
+    form: 'form',
+    section: 'region',
+    table: 'table',
+    tr: 'row',
+    td: 'cell',
+    th: 'header',
+    iframe: 'frame',
+    canvas: 'canvas',
+    img: 'img',
+    li: 'listitem',
+    option: 'option',
+    output: 'status',
+  }
+  const actions = new Set(
+    'button textbox checkbox radio combobox link option menuitem slider tab spinbutton switch searchbox treeitem date file control'.split(
+      ' ',
+    ),
+  )
+  function role(e, style) {
+    const tag = e.localName
+    if (
+      e.getAttribute('role') &&
+      !['presentation', 'none'].includes(e.getAttribute('role'))
+    )
+      return e.getAttribute('role').split(' ')[0]
+    if (e.matches(':popover-open')) return 'dialog'
+    if (tag === 'input')
+      return (
+        {
+          search: e.list ? 'combobox' : 'searchbox',
+          submit: 'button',
+          button: 'button',
+          checkbox: 'checkbox',
+          radio: 'radio',
+          range: 'slider',
+          number: 'spinbutton',
+          date: 'date',
+          file: 'file',
+          reset: 'button',
+        }[e.type] || 'textbox'
+      )
+    if (e.isContentEditable && !e.parentElement?.isContentEditable)
+      return 'textbox'
+    if (e.matches('h1,h2,h3,h4,h5,h6')) return 'heading'
+    if (tag === 'a' && !e.hasAttribute('href'))
+      return e.tabIndex >= 0 || style.cursor === 'pointer' ? 'control' : ''
+    if (roles[tag]) return roles[tag]
+    if (
+      e.tabIndex >= 0 ||
+      e.getAttribute('draggable') === 'true' ||
+      e.hasAttribute('onclick') ||
+      (style.cursor === 'pointer' &&
+        e.parentElement &&
+        getComputedStyle(e.parentElement).cursor !== 'pointer')
+    )
+      return 'control'
+    if (
+      style.position === 'fixed' &&
+      e.querySelector('input,button,[role=button]')
+    )
+      return 'panel'
+    return ''
+  }
+  // Keep unchanged subtrees as flat segments. Only dirty branches perform
+  // layout/name resolution. Full refreshes also cover changes without events.
+  let cache = new WeakMap(),
+    previous = new Map(),
+    ordered = [],
+    dirty = new Set(),
+    deep = new Set()
+  // A viewport index is rebuilt on scroll. Reusing cached rows after a scroll
+  // would retain references to controls that have left the viewport.
+  let windowed = false
+  const tooLarge = Symbol('oversized index')
+  let refresh = true,
+    wake,
+    lastScan = 0
+  const roots = new WeakSet()
+  // A sibling can name a control without being in its cached subtree.
+  const labelIds = new Set()
+  function affectsLabel(m) {
+    if (!labelIds.size) return false
+    if (m.attributeName === 'id') return true
+    for (let p=m.target; p; p=p.parentElement) {
+      if (p.id && labelIds.has(p.id)) return true
+    }
+    const referenced = n => n.nodeType === 1 && (
+      labelIds.has(n.id) || Array.from(n.querySelectorAll('[id]')).some(e => labelIds.has(e.id))
+    )
+    return Array.from(m.addedNodes).some(referenced) || Array.from(m.removedNodes).some(referenced)
+  }
+  const controls = new Map()
+  function mark(e, subtree = false) {
+    if (!(e instanceof Element)) e = e?.parentElement || e?.host
+    if (!e || e === document.documentElement || e.closest('head,style'))
+      refresh = true
+    if (subtree) deep.add(e)
+    for (; e && !dirty.has(e); e = e.parentElement || e.getRootNode()?.host)
+      dirty.add(e)
+    wake?.()
+  }
+  function mutations(records) {
+    for (const m of records) {
+      mark(m.target, m.type === 'attributes')
+      for (const n of m.addedNodes) if (n.nodeType === 1) mark(n, true)
+      const label =
+        m.target.parentElement?.closest('label') || m.target.closest?.('label')
+      if (label?.control) mark(label.control)
+      if (!refresh && affectsLabel(m)) refresh = true
+    }
+  }
+  const observer = new MutationObserver(mutations)
+  function watch(root) {
+    if (roots.has(root)) return
+    roots.add(root)
+    observer.observe(root, {
+      subtree: true,
+      attributes: true,
+      childList: true,
+      characterData: true,
+    })
+    for (const event of [
+      'focusin',
+      'focusout',
+      'input',
+      'change',
+      'scroll',
+      'toggle',
+      'transitionend',
+      'animationend',
+      'pointerover',
+      'pointerout',
+    ])
+      root.addEventListener(
+        event,
+        (e) => mark(e.target, /toggle|end|pointer/.test(event)),
+        true,
+      )
+  }
+  watch(document)
+  window.addEventListener('resize', () => mark(document.documentElement))
+  function state(e) {
+    return [e.value, e.checked, e.indeterminate, e.selectedIndex, e.scrollTop].join('\x00')
+  }
+  function poll() {
+    mutations(observer.takeRecords())
+    for (const [e, s] of controls) if (!e.isConnected || state(e) !== s) mark(e)
+  }
+  function read(force) {
+    // Keep the next strip of content too. Infinite lists commonly append a
+    // status or another control just past the edge after a scroll.
+    const marginX = windowed ? Math.min(innerWidth / 2, 320) : 0
+    const marginY = windowed ? Math.min(innerHeight / 2, 320) : 0
+    const rows = [],
+      active = document.activeElement
+    if (force) {
+      cache = new WeakMap()
+      labelIds.clear()
+      controls.clear()
+      live.clear()
+    }
+    function visit(e, parent, all = false) {
+      const existing = cache.get(e)
+      if (!all && !dirty.has(e) && existing && existing.parent === parent) {
+        rows.push(...existing.rows)
+        return
+      }
+      const start = rows.length,
+        outer = parent
+      cache.delete(e)
+      all ||= deep.has(e)
+      if (
+        !(e instanceof Element) ||
+        e.matches('script,style,template,noscript,head,input[type=hidden]')
+      )
+        return
+      const style = getComputedStyle(e)
+      if (
+        style.display === 'none' ||
+        style.visibility === 'hidden' ||
+        style.opacity === '0' ||
+        e.getAttribute('aria-hidden') === 'true'
+      )
+        return
+      const rect = e.getBoundingClientRect()
+      let r = role(e, style)
+      if (e.matches('input.hasDatepicker')) r = 'date'
+      const direct = [...e.childNodes]
+        .filter((n) => n.nodeType === 3)
+        .map((n) => n.textContent)
+        .join(' ')
+      const leaf =
+        [
+          'button',
+          'link',
+          'option',
+          'textbox',
+          'searchbox',
+          'heading',
+          'tab',
+          'img',
+          'cell',
+          'header',
+        ].includes(r) &&
+        !e.querySelector('input,button,select,textarea,a[href],[role=button]') &&
+        (!['cell','header'].includes(r) ||
+          !e.querySelector('[role],[tabindex],[onclick],[contenteditable],iframe,summary'))
+      const named = e
+        .getAttribute('aria-labelledby')
+        ?.split(/\s+/)
+        .map((k) => {
+          labelIds.add(k)
+          return e.getRootNode().getElementById?.(k)?.innerText
+        })
+        .join(' ')
+      let text = tidy(
+        e.getAttribute('aria-label') ||
+          named ||
+          e.labels?.[0]?.innerText ||
+          e.alt ||
+          (r === 'button' && e.localName === 'input' ? e.value : '') ||
+          (leaf ? e.innerText : direct) ||
+          e.placeholder ||
+          e.title,
+      )
+      const calendar =
+        e.matches('.ui-datepicker') &&
+        e.querySelector('td[data-year][data-month]')
+      if (
+        e.localName === 'label' &&
+        e.control &&
+        tidy(e.innerText) === text &&
+        !e.control.hasAttribute('aria-label')
+      )
+        text = ''
+      if (calendar) {
+        r = 'panel'
+        const dates = Array.from(
+          e.querySelectorAll('td[data-year][data-month]'),
+          (d) => d.innerText,
+        )
+        const ranges = []
+        for (const d of dates.map(Number)) {
+          const last = ranges.at(-1)
+          if (last && d === last[1] + 1) last[1] = d
+          else ranges.push([d, d])
+        }
+        text =
+          'Calendar ' +
+          tidy(e.querySelector('.ui-datepicker-title')?.innerText) +
+          ' days ' +
+          ranges.map(([a, b]) => (a === b ? a : a + '-' + b)).join(',')
+      }
+      if ((r || text) && rect.width > 0 && rect.height > 0 &&
+          (!windowed || (rect.bottom > -marginY && rect.right > -marginX &&
+            rect.top < innerHeight + marginY && rect.left < innerWidth + marginX))) {
+        if (rows.length >= 4096) throw tooLarge
+        const n = { id: id(e), parent, role: r || 'text', name: text }
+        // Preserve visible copy alongside an accessible name. Do not duplicate
+        // descendants or include input values in this field.
+        if ((named || e.hasAttribute('aria-label')) && !calendar &&
+            !e.matches('input,textarea,select,[contenteditable=true]')) {
+          const copy = tidy(leaf ? e.innerText : direct)
+          if (copy && copy !== text) n.text = copy
+        }
+        if (actions.has(r) || (['row','cell','header'].includes(r) &&
+            (e.tabIndex >= 0 || e.hasAttribute('onclick') || style.cursor === 'pointer'))) n.action = true
+        if (e === active && e !== document.body) n.focus = true
+        if (e.matches(':disabled,[aria-disabled=true]')) n.disabled = true
+        if (e.readOnly) n.readonly = true
+        if (e.type === 'password') n.masked = true
+        else if (
+          ['textbox', 'searchbox', 'combobox', 'slider', 'spinbutton', 'date'].includes(r)
+        )
+          n.value = tidy(
+            e.value ?? e.getAttribute('aria-valuenow') ?? e.innerText,
+          )
+        if (e.matches('.ui-autocomplete-input,[aria-autocomplete=list]'))
+          n.autocomplete = true
+        const checkState = checked(e)
+        if (checkState !== undefined) n.checked = checkState
+        for (const a of [
+          'selected',
+          'expanded',
+          'pressed',
+          'invalid',
+          'valuenow',
+        ])
+          if (e.hasAttribute('aria-' + a)) n[a] = e.getAttribute('aria-' + a)
+        if (
+          e.scrollHeight > e.clientHeight + 1 &&
+          /auto|scroll/.test(style.overflowY)
+        )
+          n.scroll = Math.round(e.scrollTop)
+        rows.push(n)
+        live.set(n.id, e)
+        parent = n.id
+      }
+      if (e.matches('input,textarea,select') || e.scrollTop)
+        controls.set(e, state(e))
+      if (e.shadowRoot) watch(e.shadowRoot)
+      if (!leaf && !calendar)
+        for (const c of (e.shadowRoot || e).children) visit(c, parent, all)
+      if (rows.length > 4096) throw tooLarge
+      // Bound duplication for deeply nested trees.
+      if (rows.length - start <= 256)
+        cache.set(e, { parent: outer, rows: rows.slice(start) })
+    }
+    if (document.body) visit(document.body, 0)
+    return rows
+  }
+  // Only the slow path samples successive positions. Ordinary targets do
+  // not pay for an animation frame. Opacity and color effects do not move a hit.
+  const settling = new WeakMap()
+  const geometry = /^(?:transform|translate|rotate|scale|perspective|offset|top|bottom|left|right|inset|margin|padding|width|height|minWidth|minHeight|maxWidth|maxHeight|inlineSize|blockSize|grid|flex|fontSize|lineHeight|border.*Width|gap|zoom)/
+  function moving(e, rect) {
+    for (let p=e; p; p=p.parentElement || p.getRootNode().host) {
+      for (const animation of p.getAnimations()) {
+        if (animation.playState !== 'running' && !animation.pending) continue
+        const keys = animation.effect?.getKeyframes?.() || []
+        if (keys.some(k => Object.keys(k).some(name => name !== 'offset' && geometry.test(name)))) {
+          settling.set(e, null)
+          return true
+        }
+      }
+    }
+    if (!settling.has(e)) return false
+    const last = settling.get(e)
+    const box = [rect.x, rect.y, rect.width, rect.height]
+    const now = performance.now()
+    if (!last || box.some((v,i) => v !== last.box[i])) {
+      settling.set(e, {box, now})
+      return true
+    }
+    if (now - last.now < 18) return true
+    settling.delete(e)
+    return false
+  }
+  function target(ref, kind, guard = false) {
+    // Timers can mutate the DOM between the last take() and this CDP call.
+    // Let the host consume those changes before resolving an input target.
+    if (guard && kind !== 'rect' && kind !== 'verify' && kind !== 'drag') {
+      mutations(observer.takeRecords())
+      if (refresh || dirty.size) return { error: 'state_changed' }
+    }
+    const e = live.get(ref)
+    if (!e?.isConnected) return { error: 'stale_ref' }
+    if (kind !== 'rect' && e.matches(':disabled,[aria-disabled=true]'))
+      return { error: 'disabled' }
+    if (
+      kind === 'fill' &&
+      (e.readOnly || !e.matches('input,textarea,[contenteditable=true]'))
+    )
+      return { error: 'not_editable' }
+    if (kind !== 'rect' && kind !== 'verify')
+      e.scrollIntoView({
+        block: 'nearest',
+        inline: 'nearest',
+        behavior: 'instant',
+      })
+    const b = e.getBoundingClientRect()
+    if (kind === 'rect')
+      return {
+        x: b.left + scrollX,
+        y: b.top + scrollY,
+        width: b.width,
+        height: b.height,
+        scale: 1,
+      }
+    if (kind !== 'verify' && kind !== 'drag' && moving(e, b))
+      return {error:'target_moving'}
+    const left = Math.max(b.left, 0), right = Math.min(b.right, innerWidth)
+    const top = Math.max(b.top, 0), bottom = Math.min(b.bottom, innerHeight)
+    if (right <= left || bottom <= top) return {error:'occluded'}
+    let x = (left + right) / 2, y = (top + bottom) / 2
+    const root = e.getRootNode()
+    // Check shadow hosts too. ShadowRoot.elementFromPoint alone can miss a
+    // document-level overlay. Avoid nested controls in composite buttons.
+    function owns(px, py, alternate = false) {
+      const hit = root.elementFromPoint(px, py)
+      if (!hit || !e.contains(hit)) return false
+      if (alternate && hit !== e) {
+        const inner = hit.closest('a,button,input,select,textarea,[role=button]')
+        if (inner && inner !== e && e.contains(inner)) return false
+      }
+      for (let host = root.host; host; host = host.getRootNode().host) {
+        if (host.getRootNode().elementFromPoint(px, py) !== host) return false
+      }
+      return true
+    }
+    if (!owns(x,y)) {
+      // A small overlapping sibling need not block the whole button. Never
+      // route around a dialog or take this path for free-form coordinates.
+      const modal = 'dialog[open],[aria-modal=true],[role=dialog],[role=alertdialog]'
+      if (kind !== 'click' || !e.matches('button,input[type=button],input[type=submit],a[href],[role=button]') ||
+          [document,root].some(scope => [...scope.querySelectorAll(modal)].some(d =>
+            visible(d) && !d.contains(e)))) return {error:'occluded'}
+      const dx = Math.max(0, (right-left)/2 - 3), dy = Math.max(0, (bottom-top)/2 - 3)
+      const point = [[-dx,0],[dx,0],[0,-dy],[0,dy],[-dx,-dy],[dx,-dy],[-dx,dy],[dx,dy]]
+        .find(([a,b]) => owns(x+a,y+b,true))
+      if (!point) return {error:'occluded'}
+      x += point[0]
+      y += point[1]
+    }
+    if (kind === 'check' || kind === 'uncheck') {
+      const current = checked(e)
+      if (current === 'mixed') return { error: 'mixed_state' }
+      if (current == null ||
+        (kind === 'uncheck' && e.matches('input[type=radio],[role=radio]')))
+        return { error: 'not_checkable' }
+      if (current === (kind === 'check')) return { skip: true }
+    }
+    if (kind === 'blur') e.blur()
+    if (kind === 'focus' || kind === 'fill' || kind === 'selecttext') {
+      // A focus handler may deliberately blur or transfer focus. The focus
+      // action still fired, but filling must require a retained focus target.
+      let received = false
+      const onFocus = () => { received = true }
+      if (kind === 'focus') e.addEventListener('focus', onFocus, true)
+      try { e.focus() } finally {
+        if (kind === 'focus') e.removeEventListener('focus', onFocus, true)
+      }
+      if (!received && e.getRootNode().activeElement !== e && kind !== 'selecttext')
+        return { error: 'focus_lost' }
+    }
+    if (kind === 'fill' || kind === 'selecttext') {
+      if (typeof e.select === 'function') e.select()
+      else {
+        const range = document.createRange()
+        range.selectNodeContents(e)
+        getSelection().removeAllRanges()
+        getSelection().addRange(range)
+      }
+    }
+    return { x, y }
+  }
+  function fileInput(ref, multiple) {
+    const e = live.get(ref)
+    return e?.isConnected &&
+      e.matches('input[type=file]:enabled') &&
+      e.getAttribute('aria-disabled') !== 'true' &&
+      (!multiple || e.multiple)
+      ? e
+      : null
+  }
+  function checked(e) {
+    if (e.matches('input[type=checkbox],input[type=radio]'))
+      return e.indeterminate ? 'mixed' : e.checked
+    if (!e.matches('[role=checkbox],[role=radio],[role=switch],[role=menuitemcheckbox]'))
+      return undefined
+    const value = e.getAttribute('aria-checked')
+    if (value === 'mixed') return value
+    if (value === 'true' || value === 'false') return value === 'true'
+  }
+  // Only query elements present in the current rendered index. Arbitrary
+  // selectors and scripts are intentionally not passed through to the page.
+  function inspect(n, e) {
+    const b = e.getBoundingClientRect()
+    const enabled = !e.matches(':disabled,[aria-disabled=true]') && !e.closest('[inert]')
+    const editable = enabled && !e.readOnly && !e.matches('[aria-readonly=true]') &&
+      (e.isContentEditable || e.matches('textarea') ||
+        (e.matches('input') &&
+          /^(text|search|password|email|number|tel|url|date|datetime-local|month|time|week)$/.test(e.type)))
+    return {
+      ...n,
+      visible: visible(e),
+      enabled,
+      editable,
+      focused: e.getRootNode().activeElement === e,
+      checked: checked(e),
+      box: { x: b.x, y: b.y, width: b.width, height: b.height },
+    }
+  }
+  function find(q) {
+    const scope = q.within == null ? null : live.get(q.within)
+    if (q.within != null && !scope?.isConnected) return {error: 'stale_ref'}
+    const hits = []
+    let count = 0
+    for (const n of previous.values()) {
+      if (q.role != null && n.role !== q.role) continue
+      if (q.name != null && n.name !== q.name) continue
+      const e = live.get(n.id)
+      if (!e?.isConnected) continue
+      if (scope) {
+        let p = n
+        while (p && p.parent !== q.within) p = previous.get(p.parent)
+        if (!p) continue
+      }
+      if (q.testid != null && e.getAttribute('data-testid') !== q.testid) continue
+      if (q.placeholder != null && e.getAttribute('placeholder') !== q.placeholder) continue
+      if (q.title != null && e.getAttribute('title') !== q.title) continue
+      if (q.alt != null && e.getAttribute('alt') !== q.alt) continue
+      if (q.label != null && e.getAttribute('aria-label') !== q.label &&
+          !(e.hasAttribute('aria-labelledby') && n.name === q.label) &&
+          !Array.from(e.labels || []).some(l => tidy(l.innerText) === q.label)) continue
+      // Match the innermost indexed text. A panel with a single button
+      // should not produce an additional hit for that button's caption.
+      if (q.text != null && (tidy(e.innerText) !== q.text ||
+          Array.from(e.children).some(child => tidy(child.innerText) === q.text &&
+            live.has(refs.get(child))))) continue
+      if (q.contains != null && !n.name.toLowerCase().includes(q.contains.toLowerCase())) continue
+      if ((q.nth == null || q.nth === count) && hits.length < 20)
+        hits.push({id: n.id, role: n.role, name: n.name})
+      count++
+    }
+    return {count, hits}
+  }
+  function query(s) {
+    if (s.kind === 'find') {
+      const answer = find(s.filters)
+      if (s.condition === 'gone' && windowed && answer.count === 0)
+        return {error: 'partial_view'}
+      return answer
+    }
+    if (s.kind === 'text') {
+      const e = live.get(s.ref)
+      if (!previous.has(s.ref) || !e?.isConnected || !visible(e)) return {error: 'stale_ref'}
+      // Return rendered copy, never an input's value. JSON keeps arbitrary
+      // line breaks, quotes and command-looking strings inside one response.
+      if (e.matches('input,textarea,select') || typeof e.innerText !== 'string')
+        return {error: 'not_text'}
+      const text = e.innerText
+      if (text.length > 65536) return {error: 'text_too_large'}
+      return {text}
+    }
+    if (s.kind === 'get') {
+      const node = previous.get(s.ref)
+      const element = live.get(s.ref)
+      return node && element?.isConnected ? inspect(node, element) : {error: 'stale_ref'}
+    }
+    if (s.condition === 'url') return location.href.includes(s.target)
+    if (s.condition === 'load') return document.readyState === 'complete'
+    const rows = typeof s.target === 'number' ? [previous.get(s.target)].filter(Boolean)
+      : [...previous.values()].filter(n => n.name === s.target)
+    if (s.condition === 'hidden') {
+      if (windowed && !rows.length) return {error:'partial_view'}
+      return rows.every(n => !visible(live.get(n.id)))
+    }
+    if (s.condition === 'visible') return rows.some(n => visible(live.get(n.id)))
+    if (rows.length > 1) return {error: 'ambiguous'}
+    if (!rows.length) return false
+    const n = rows[0], e = live.get(n.id)
+    if (!visible(e)) return false
+    const status = inspect(n, e)
+    switch (s.condition) {
+      case 'focused': return status.focused
+      case 'editable': return status.editable
+      case 'enabled': return status.enabled
+      case 'disabled': return !status.enabled
+      case 'checked': return status.checked === true
+      case 'unchecked': return status.checked === false
+      default: return {error: 'bad_condition'}
+    }
+  }
+  async function wait(ms) {
+    poll()
+    if (refresh || dirty.size || ms <= 0) return
+    await new Promise((resolve) => {
+      const t = setTimeout(done, ms)
+      function done() {
+        clearTimeout(t)
+        wake = null
+        resolve()
+      }
+      wake = done
+    })
+  }
+  async function take(full = false, ms = 0, viewport = null, floor = 0) {
+    viewport ??= windowed
+    next = Math.max(next, floor)
+    if (ms === 'scroll')
+      await new Promise((resolve) => {
+        const stop = () => {
+          clearTimeout(timer)
+          document.removeEventListener('scroll', stop, true)
+          resolve()
+        }
+        const timer = setTimeout(stop, 22)
+        document.addEventListener('scroll', stop, true)
+      })
+    else if (ms) await wait(ms)
+    poll()
+    const force = full || refresh || performance.now() - lastScan > 2000
+    if (!force && !dirty.size) return null
+    if (force) lastScan = performance.now()
+    const wasWindowed = windowed
+    windowed = viewport
+    let rows
+    try {
+      rows = read(force || windowed || wasWindowed)
+    } catch (error) {
+      if (error !== tooLarge) throw error
+      // Retry from scratch so neither cached subtrees nor partially built
+      // controls leak into the bounded view.
+      refresh = true
+      if (windowed) throw Error('view_too_large')
+      windowed = true
+      try { rows = read(true) }
+      catch (e) { throw e === tooLarge ? Error('view_too_large') : e }
+    }
+    dirty.clear()
+    deep.clear()
+    refresh = false
+    // Most edits replace only a few rows. Cached subtrees preserve object
+    // identity, so avoid rebuilding two full maps and comparing every name.
+    let moved = rows.length !== ordered.length
+    if (!moved) {
+      for (let i = 0; i < rows.length; i++) {
+        if (rows[i].id !== ordered[i].id) {
+          moved = true
+          break
+        }
+      }
+    }
+    const put = []
+    if (full || moved) {
+      const now = new Map()
+      for (const n of rows) {
+        now.set(n.id, n)
+        if (full) continue
+        const old = previous.get(n.id)
+        if (n !== old && JSON.stringify(n) !== JSON.stringify(old)) put.push(n)
+      }
+      for (const i of live.keys()) if (!now.has(i)) live.delete(i)
+      previous = now
+    } else {
+      for (let i = 0; i < rows.length; i++) {
+        const n = rows[i], old = ordered[i]
+        if (n === old || JSON.stringify(n) === JSON.stringify(old)) continue
+        put.push(n)
+        previous.set(n.id, n)
+      }
+    }
+    ordered = rows
+    for (const e of controls.keys())
+      if (!previous.has(refs.get(e))) controls.delete(e)
+    if (full) return { rows, high:next, viewport: windowed }
+    if (!moved && !put.length && next === floor && wasWindowed === windowed) return null
+    return { put, high:next, order: moved ? rows.map(n => n.id) : undefined, viewport: windowed && !wasWindowed }
+  }
+  // Return one coherent observation and answer in the same renderer turn.
+  // The host applies the patch first and pauses before the following step.
+  async function probe(step, ms, floor) {
+    const deadline = performance.now() + ms
+    let delay = 0
+    for (;;) {
+      const patch = await take(false, delay, null, floor)
+      const answer = step.condition === 'time' ? null : query(step)
+      const hit = step.kind === 'find'
+        ? (step.condition === 'gone' ? answer.count === 0 : answer.hits?.length)
+        : answer === true
+      const remaining = deadline - performance.now()
+      if (patch || answer?.error || hit || remaining <= 0) return {patch, answer}
+      // Property-only changes do not necessarily fire an event. Recheck
+      // inside the isolated world without polling the browser pipe.
+      delay = Math.min(64, remaining)
+    }
+  }
+  async function afterFrame(floor) {
+    // Yield to already queued posted messages before the top-level read.
+    // The channel is private. No messages are sent to application windows.
+    await new Promise(resolve => {
+      const {port1, port2} = new MessageChannel()
+      port1.onmessage = () => {
+        port1.close()
+        port2.close()
+        resolve()
+      }
+      port2.postMessage(null)
+    })
+    return take(false, 0, null, floor)
+  }
+  /* SEMANTICS */
+  globalThis.surface = { read, take, wait, target, prepare, semantic, query, probe, afterFrame, fileInput }
+})()

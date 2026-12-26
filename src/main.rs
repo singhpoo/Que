@@ -1,0 +1,1060 @@
+mod agent;
+mod controls;
+#[cfg(test)]
+mod delta_tests;
+mod diagnostics;
+mod pipe;
+mod windows;
+mod workflow;
+use pipe::{Pipe, Result};
+use serde_json::{Value as V, json};
+use std::{
+    collections::{HashMap, HashSet},
+    io::{self, BufRead, Write},
+    time::{Duration, Instant},
+};
+use tokio::time::{sleep, timeout};
+fn strfield<'a>(v: &'a V, k: &str) -> Result<&'a str> {
+    v[k].as_str().ok_or_else(|| format!("expected {k}").into())
+}
+fn num(v: &V, k: &str) -> Result<f64> {
+    v[k].as_f64().ok_or_else(|| format!("expected {k}").into())
+}
+fn id(n: &V) -> u64 {
+    n["id"].as_u64().unwrap()
+}
+fn actionable(n: &V) -> bool {
+    n["action"] == true
+        || matches!(
+            n["role"].as_str(),
+            Some("dialog" | "alertdialog" | "menu" | "panel" | "alert" | "frame" | "listbox")
+        )
+}
+// This error is created only by a pre-dispatch target check. A CDP
+// failure, a second click or an uncertain send must never be replayed.
+#[derive(Debug)]
+struct Blocked(&'static str);
+const WAIT_FOR_SCROLL: u32 = u32::MAX;
+impl std::fmt::Display for Blocked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+impl std::error::Error for Blocked {}
+
+// A second hit test can fail after the page already handled pointerdown.
+// Never expose this as a retryable preflight failure, even on a new mask.
+fn after_press(e: Box<dyn std::error::Error>) -> Box<dyn std::error::Error> {
+    format!("partial pointer input: {e}").into()
+}
+
+#[derive(Default, Clone)]
+struct View {
+    positions: HashMap<u64, usize>,
+    // Omitted at the initial brief read. While hidden, keep the exact
+    // original row so only a byte-equivalent restoration can be summarized.
+    // Membership is bounded by the initial index and can only shrink.
+    brief: Option<HashMap<u64, Option<V>>>,
+    doc: u64,
+    rev: u64,
+    rows: Vec<V>,
+    initialized: bool,
+    folded: HashSet<u64>,
+}
+fn reveals_ui(n: &V, old: Option<&V>) -> bool {
+    actionable(n)
+        && old.is_none_or(|prev| {
+            prev["role"] != n["role"]
+                || prev["name"] != n["name"]
+                || prev["text"] != n["text"]
+                || prev["parent"] != n["parent"]
+                || (prev["disabled"] == true && n["disabled"] != true)
+        })
+}
+impl View {
+    // No order vector means the renderer guarantees unchanged membership and
+    // order. Validate the whole patch before advancing any state. Only clone
+    // the changed rows for the caller. Structural updates still use update().
+    fn patch(&mut self, changes: Vec<V>) -> Result<V> {
+        let mut previous = None;
+        let mut ui = false;
+        for row in &changes {
+            let index = self
+                .positions
+                .get(&id(row))
+                .copied()
+                .ok_or("unknown patch node")?;
+            if previous.is_some_and(|last| index <= last) {
+                return Err("unordered patch".into());
+            }
+            previous = Some(index);
+            ui |= reveals_ui(row, Some(&self.rows[index]));
+        }
+        let from = self.rev;
+        self.rev += u64::from(!changes.is_empty());
+        let mut out = json!({"from":from,"revision":self.rev,"document":self.doc});
+        if !changes.is_empty() {
+            for row in &changes {
+                if let Some(omitted) = &mut self.brief {
+                    omitted.remove(&id(row));
+                }
+                self.rows[self.positions[&id(row)]] = row.clone();
+            }
+            out["upsert"] = V::Array(changes);
+        }
+        if ui {
+            out["reason"] = json!("new_ui");
+        }
+        Ok(out)
+    }
+    fn snapshot(&mut self, mode: ReadMode, out: &mut V) {
+        if matches!(mode, ReadMode::Brief) {
+            agent::brief(self, out)
+        } else {
+            out["nodes"] = json!(self.rows);
+        }
+    }
+    fn update(&mut self, rows: Vec<V>, mode: ReadMode, new_doc: bool) -> V {
+        let full = mode.full();
+        let from = self.rev;
+        if full || new_doc {
+            self.brief = None;
+        }
+        if new_doc {
+            self.doc += 1;
+            self.rows.clear();
+            self.positions.clear();
+        }
+        if full && (new_doc || !self.initialized) {
+            self.rev += 1;
+            self.folded.clear();
+            self.positions
+                .extend(rows.iter().enumerate().map(|(i, n)| (id(n), i)));
+            self.rows = rows;
+            self.initialized = true;
+            let mut out = json!({"from":from,"revision":self.rev,"document":self.doc});
+            self.snapshot(mode, &mut out);
+            return out;
+        }
+        let old = |k| self.positions.get(&k).map(|&i| &self.rows[i]);
+        let ids: HashSet<_> = rows.iter().map(id).collect();
+        let mut removed: Vec<_> = self
+            .rows
+            .iter()
+            .map(id)
+            .filter(|i| !ids.contains(i))
+            .collect();
+        let mut changed: Vec<_> = rows.iter().filter(|r| old(id(r)) != Some(*r)).collect();
+        let new_ui = changed.iter().any(|n| reveals_ui(n, old(id(n))));
+        let order: Vec<_> = self
+            .rows
+            .iter()
+            .map(id)
+            .filter(|i| ids.contains(i))
+            .collect();
+        let moved = order.iter().copied().ne(rows.iter().map(id));
+        if !changed.is_empty() || !removed.is_empty() || moved || new_doc || !self.initialized {
+            self.rev += 1
+        }
+        let mut out = json!({"from":from,"revision":self.rev,"document":self.doc});
+        // Splice offsets are relative to the complete tree. Rebase an outline
+        // before exposing any structural delta or newly changed folded row.
+        let expand = !self.folded.is_empty()
+            && !new_doc
+            && (moved
+                || !removed.is_empty()
+                || changed.iter().any(|n| self.folded.contains(&id(n))));
+        if full || new_doc || expand {
+            self.folded.clear();
+        }
+        let snapshot = full || !self.initialized || expand;
+        if snapshot {
+            if expand && !full && new_ui {
+                out["reason"] = json!("new_ui")
+            }
+        } else if new_doc {
+            out["refresh"] = json!("document");
+            out["reason"] = json!("navigation");
+        } else {
+            if new_ui {
+                out["reason"] = json!("new_ui")
+            }
+            // ARIA modals often hide the entire page and restore it on
+            // dismissal. Never repeat omitted background rows that return
+            // unchanged. The guard above always sees the unfiltered data.
+            if let Some(omitted) = &mut self.brief {
+                let old_count = removed.len();
+                removed.retain(|k| {
+                    if let Some(entry) = omitted.get_mut(k) {
+                        *entry = Some(self.rows[self.positions[k]].clone());
+                        return false;
+                    }
+                    true
+                });
+                let hidden = old_count - removed.len();
+                let old_count = changed.len();
+                changed.retain(|row| {
+                    let key = id(row);
+                    if let Some(entry) = omitted.get_mut(&key)
+                        && entry.as_ref() == Some(*row)
+                    {
+                        *entry = None;
+                        return false;
+                    }
+                    omitted.remove(&key);
+                    true
+                });
+                let restored = old_count - changed.len();
+                if hidden + restored > 0 {
+                    out["brief"] = json!({"hidden":hidden,"restored":restored});
+                }
+            }
+            if !changed.is_empty() {
+                out["upsert"] = json!(changed)
+            }
+            if !removed.is_empty() {
+                out["remove"] = json!(removed)
+            }
+            if moved && self.brief.is_none() {
+                // Encode the changed middle only. The caller applies removals first.
+                let current: Vec<_> = rows.iter().map(id).collect();
+                let prefix = order
+                    .iter()
+                    .zip(&current)
+                    .take_while(|(x, y)| x == y)
+                    .count();
+                let suffix = order[prefix..]
+                    .iter()
+                    .rev()
+                    .zip(current[prefix..].iter().rev())
+                    .take_while(|(x, y)| x == y)
+                    .count();
+                // A pure append already follows the order of upserts.
+                if prefix != order.len() {
+                    out["splice"] = json!([
+                        prefix,
+                        order.len() - prefix - suffix,
+                        &current[prefix..current.len() - suffix]
+                    ]);
+                }
+            }
+        }
+        self.positions.clear();
+        self.positions
+            .extend(rows.iter().enumerate().map(|(i, n)| (id(n), i)));
+        self.rows = rows;
+        self.initialized = true;
+        if snapshot {
+            self.snapshot(mode, &mut out);
+        }
+        out
+    }
+}
+#[derive(Clone, Copy)]
+enum ReadMode {
+    Changes,
+    Snapshot,
+    Brief,
+    // An interrupted evaluation may still advance the renderer index. Read
+    // all its rows, then diff against the last view delivered to the caller.
+    Reconcile,
+}
+impl ReadMode {
+    fn full(self) -> bool {
+        matches!(self, Self::Snapshot | Self::Brief)
+    }
+    fn requested(full: bool) -> Self {
+        if full { Self::Snapshot } else { Self::Changes }
+    }
+}
+#[derive(Default)]
+struct Tab {
+    controls: controls::State,
+    target_id: String,
+    frame: Option<String>,
+    route: windows::Route,
+    session: String,
+    context: String,
+    world: Option<pipe::World>,
+    loader: String,
+    view: View,
+    // Parked main document's last view delivered as ordinary frame rows.
+    preview_base: Option<View>,
+}
+impl Tab {
+    // Only independent initialization commands run concurrently. No agent
+    // input starts until every prerequisite has succeeded.
+    async fn setup(&self, c: &Pipe, dimensions: &V, offline: bool) -> Result<()> {
+        let s = &self.session;
+        tokio::try_join!(
+            async {
+                c.send(s,"Page.enable",json!({})).await?;
+                if std::env::var_os("BROWSER_PORTABLE_ENGINE").is_none() {
+                    c.send(s,"Page.setLifecycleEventsEnabled",json!({"enabled":true})).await?;
+                }
+                Result::Ok(())
+            },
+            c.send(s,"Runtime.enable",json!({})),
+            diagnostics::attach(c,s,offline),
+            c.send(s,"Emulation.setDeviceMetricsOverride",json!({"width":dimensions["width"],"height":dimensions["height"],"deviceScaleFactor":dimensions["scale"],"mobile":false}))
+        )?;
+        Ok(())
+    }
+
+    async fn cmd(&self, cdp: &mut Pipe, m: &str, p: V) -> Result<V> {
+        let mut p = p;
+        if self.frame.is_some() && m == "Input.dispatchMouseEvent" {
+            if let Some(local) = windows::translate(self, cdp, &mut p).await? {
+                return cdp.send(&self.route.session, m, local).await;
+            }
+        }
+        let local = m.starts_with("Runtime.")
+            || m.starts_with("DOM.")
+            || matches!(m, "Page.getFrameTree" | "Page.createIsolatedWorld");
+        let session = if local && !self.route.session.is_empty() {
+            &self.route.session
+        } else {
+            &self.session
+        };
+        cdp.send(session, m, p).await
+    }
+    async fn eval(&self, cdp: &mut Pipe, expr: &str, isolated: bool) -> Result<V> {
+        let mut args = json!({"expression":expr,"returnByValue":true,"awaitPromise":true});
+        if isolated {
+            self.world.as_ref().ok_or("context lost")?.select(&mut args);
+        }
+        let mut r = self.cmd(cdp, "Runtime.evaluate", args).await?;
+        if !r["exceptionDetails"].is_null() {
+            return Err(format!(
+                "page evaluation: {}",
+                r["exceptionDetails"]["exception"]["description"]
+            )
+            .into());
+        }
+        Ok(r["result"]["value"].take())
+    }
+    async fn read(&mut self, cdp: &mut Pipe, full: bool) -> Result<V> {
+        self.observe(cdp, full, 0).await
+    }
+    async fn observe(&mut self, cdp: &mut Pipe, full: bool, wait: u32) -> Result<V> {
+        self.observe_scope(cdp, ReadMode::requested(full), wait, None, None)
+            .await
+    }
+    async fn observe_scope(
+        &mut self,
+        cdp: &mut Pipe,
+        mode: ReadMode,
+        wait: u32,
+        viewport: Option<bool>,
+        query: Option<&mut controls::Probe<'_>>,
+    ) -> Result<V> {
+        let scan = !matches!(mode, ReadMode::Changes);
+        // Each worker has a disjoint sequence of refs shared by its tabs and frames.
+        let scope = match viewport {
+            Some(true) => "true",
+            Some(false) => "false",
+            None => "null",
+        };
+        let floor = cdp.next_ref.unwrap_or(0);
+        // Context ids are scoped to this session. A navigation invalidates
+        // the isolated world, so no frame-tree roundtrip on the hot path.
+        if self.world.is_some() {
+            let expr = if let Some(probe) = &query {
+                format!("surface.probe({},{wait},{floor})", probe.step)
+            } else if wait == WAIT_FOR_SCROLL {
+                format!(r#"surface.take({scan},"scroll",{scope},{floor})"#)
+            } else {
+                format!("surface.take({scan},{wait},{scope},{floor})")
+            };
+            match self.eval(cdp, &expr, true).await {
+                Ok(mut packet) if query.is_some() => {
+                    query.unwrap().checkpoint(&self.view, &packet);
+                    let mut out =
+                        self.apply(cdp, packet["patch"].take(), ReadMode::Changes, false)?;
+                    // Read-only answers can accompany a UI interruption.
+                    // Never carry an answer across a popup or navigation.
+                    if out["reason"].is_null() || out["reason"] == "new_ui" {
+                        out["answer"] = packet["answer"].take();
+                    }
+                    return Ok(out);
+                }
+                Ok(packet) => return self.apply(cdp, packet, mode, false),
+                Err(e)
+                    if (e.to_string().to_ascii_lowercase().contains("context")
+                        || e.to_string()
+                            .contains("ReferenceError: surface is not defined"))
+                        && !cdp.has_dialog(&self.session) =>
+                {
+                    self.world = None;
+                }
+                Err(e) => {
+                    // At most two 4096-row walks (page, then viewport)
+                    // can have assigned refs if the reply was interrupted.
+                    if let Some(n) = cdp.next_ref.as_mut() {
+                        *n += 8192 * cdp.stride;
+                    }
+                    return Err(e);
+                }
+            }
+        }
+        let tree = self.cmd(cdp, "Page.getFrameTree", json!({})).await?;
+        let frame = windows::frame(&tree["frameTree"], self.frame.as_deref())?;
+        let loader = strfield(frame, "loaderId")?;
+        let fresh = loader != self.loader;
+        if fresh || self.world.is_none() {
+            let ctx = self
+                .cmd(
+                    cdp,
+                    "Page.createIsolatedWorld",
+                    json!({"frameId":frame["id"],"worldName":"que"}),
+                )
+                .await?;
+            let session = if self.route.session.is_empty() {
+                &self.session
+            } else {
+                &self.route.session
+            };
+            let id = ctx["executionContextId"]
+                .as_i64()
+                .ok_or("missing isolated world")?;
+            self.world = Some(cdp.world(session, id, strfield(frame, "id")?)?);
+            let base = cdp.next_ref.unwrap_or(self.view.doc * 1_000_000);
+            let script = format!(
+                "globalThis.firstRef={};globalThis.refStep={};{}",
+                base,
+                cdp.stride,
+                include_str!("surface.js").replace("/* SEMANTICS */", include_str!("semantic.js"))
+            );
+            self.eval(cdp, &script, true).await?;
+            self.loader = loader.to_owned();
+        }
+        let packet = self
+            .eval(cdp, &format!("surface.take(true,0,{scope},{floor})"), true)
+            .await;
+        if packet.is_err() {
+            if let Some(n) = cdp.next_ref.as_mut() {
+                *n += 8192 * cdp.stride;
+            }
+        }
+        self.apply(cdp, packet?, mode, fresh)
+    }
+    fn apply(&mut self, cdp: &mut Pipe, mut packet: V, mode: ReadMode, fresh: bool) -> Result<V> {
+        let mode = if packet["viewport"] == true && matches!(mode, ReadMode::Brief) {
+            ReadMode::Snapshot
+        } else {
+            mode
+        };
+        let full = mode.full();
+        if let (Some(cursor), Some(high)) = (cdp.next_ref.as_mut(), packet["high"].as_u64()) {
+            *cursor = (*cursor).max(high);
+        }
+        let mut result = if packet.is_null() {
+            json!({"from":self.view.rev,"document":self.view.doc,"revision":self.view.rev})
+        } else if !full
+            && !fresh
+            && packet["order"].is_null()
+            && packet["put"].as_array().is_some_and(|rows| {
+                self.view.folded.is_empty()
+                    || !rows.iter().any(|row| self.view.folded.contains(&id(row)))
+            })
+        {
+            self.view
+                .patch(std::mem::take(packet["put"].as_array_mut().unwrap()))?
+        } else {
+            let rows = if let Some(all) = packet["rows"].as_array_mut() {
+                std::mem::take(all)
+            } else {
+                let mut changed: HashMap<_, _> =
+                    std::mem::take(packet["put"].as_array_mut().ok_or("missing patch")?)
+                        .into_iter()
+                        .map(|n| (id(&n), n))
+                        .collect();
+                if let Some(ids) = packet["order"].as_array() {
+                    let prev: HashMap<_, _> = self.view.rows.iter().map(|n| (id(n), n)).collect();
+                    ids.iter()
+                        .map(|i| {
+                            let k = i.as_u64().ok_or("invalid order")?;
+                            changed
+                                .remove(&k)
+                                .or_else(|| prev.get(&k).map(|n| (*n).clone()))
+                                .ok_or("unknown node")
+                        })
+                        .collect::<std::result::Result<Vec<_>, _>>()?
+                } else {
+                    self.view
+                        .rows
+                        .iter()
+                        .map(|n| changed.remove(&id(n)).unwrap_or_else(|| n.clone()))
+                        .collect()
+                }
+            };
+            self.view.update(rows, mode, fresh)
+        };
+        if packet["viewport"] == true {
+            result["viewport"] = json!(true);
+        }
+        if cdp.take_popup(&self.session) {
+            result["reason"] = json!("popup")
+        }
+        Ok(result)
+    }
+    async fn target(&self, c: &mut Pipe, step: &V, kind: &str) -> Result<V> {
+        let reference = step["ref"].as_u64().ok_or("invalid reference")?;
+        if !self.view.positions.contains_key(&reference) {
+            return Err("stale_ref".into());
+        }
+        // Preflight before focus and selection can fire any page handlers.
+        if self.frame.is_some() && matches!(kind, "fill" | "focus" | "selecttext") {
+            let mut point = self.local_target(c, reference, "preflight").await?;
+            if let Err(e) = windows::translate(self, c, &mut point).await {
+                if e.to_string() == "occluded" {
+                    return Err(Blocked("occluded").into());
+                }
+                return Err(e);
+            }
+        }
+        self.local_target(c, reference, kind).await
+    }
+    async fn local_target(&self, c: &mut Pipe, reference: u64, kind: &str) -> Result<V> {
+        let args = format!("surface.target({reference},{},true)", json!(kind));
+        let t = self.eval(c, &args, true).await?;
+        if let Some(err) = t["error"].as_str() {
+            if !matches!(kind, "verify" | "rect" | "drag") {
+                match err {
+                    "state_changed" => return Err(Blocked("state_changed").into()),
+                    "occluded" => return Err(Blocked("occluded").into()),
+                    "target_moving" => return Err(Blocked("target_moving").into()),
+                    _ => {}
+                }
+            }
+            return Err(err.to_string().into());
+        }
+        Ok(t)
+    }
+    async fn key(&self, c: &mut Pipe, key: &str) -> Result<()> {
+        let (code, n) = match key {
+            "Enter" => ("Enter", 13),
+            "Tab" => ("Tab", 9),
+            "Backspace" => ("Backspace", 8),
+            "Escape" => ("Escape", 27),
+            "ArrowDown" => ("ArrowDown", 40),
+            "ArrowUp" => ("ArrowUp", 38),
+            "ArrowLeft" => ("ArrowLeft", 37),
+            "ArrowRight" => ("ArrowRight", 39),
+            "Home" => ("Home", 36),
+            "End" => ("End", 35),
+            "Delete" => ("Delete", 46),
+            "PageUp" => ("PageUp", 33),
+            "PageDown" => ("PageDown", 34),
+            " " => ("Space", 32),
+            _ => (
+                "",
+                key.to_ascii_uppercase().chars().next().ok_or("empty key")? as u32,
+            ),
+        };
+        if code.is_empty() && key.chars().count() != 1 {
+            return Err("unsupported key".into());
+        }
+        for phase in ["keyDown", "keyUp"] {
+            let text = if phase == "keyUp" {
+                ""
+            } else if key == "Enter" {
+                "\r"
+            } else if key.chars().count() == 1 {
+                key
+            } else {
+                ""
+            };
+            self.cmd(
+                c,
+                "Input.dispatchKeyEvent",
+                json!({"type":phase,"key":key,"code":code,"windowsVirtualKeyCode":n,"text":text}),
+            )
+            .await?;
+        }
+        Ok(())
+    }
+    async fn mouse(&self, c: &mut Pipe, kind: &str, x: f64, y: f64, down: bool) -> Result<()> {
+        let mut args = json!({"type":kind,"x":x,"y":y,"button":if down||kind=="mouseReleased"{"left"}else{"none"},"buttons":if down{1}else{0}});
+        if kind != "mouseMoved" {
+            args["clickCount"] = json!(1)
+        }
+        self.cmd(c, "Input.dispatchMouseEvent", args).await?;
+        Ok(())
+    }
+    async fn input(&mut self, c: &mut Pipe, step: &V) -> Result<()> {
+        let kind = strfield(step, "kind")?;
+        // Selecting a frame sets the reader, not the browser keyboard focus.
+        // Do not type into the parent or a sibling by mistake.
+        if self.frame.is_some()
+            && matches!(kind, "type" | "press" | "keydown")
+            && self
+                .eval(
+                    c,
+                    "document.hasFocus() && !(document.activeElement instanceof HTMLIFrameElement)",
+                    true,
+                )
+                .await?
+                != true
+        {
+            return Err("frame_not_focused".into());
+        }
+        if controls::input(self, c, step).await? {
+            return Ok(());
+        }
+        match kind {
+            "upload" => workflow::upload(self, c, step).await?,
+            "fill" | "type" => {
+                let text = strfield(step, "text")?;
+                if kind == "fill" {
+                    self.target(c, step, kind).await?;
+                }
+                if text.is_empty() && kind == "fill" {
+                    self.key(c, "Backspace").await?
+                } else {
+                    self.cmd(c, "Input.insertText", json!({"text":text}))
+                        .await?;
+                }
+            }
+            "press" => self.key(c, strfield(step, "key")?).await?,
+            "click" | "hover" | "drag" | "wheel" => {
+                let point = if step["ref"].is_null() {
+                    step.clone()
+                } else {
+                    self.target(c, step, kind).await?
+                };
+                let (x, y) = (num(&point, "x")?, num(&point, "y")?);
+                // A click already has an absolute point. Hover is a separate
+                // action, avoiding an extra compositor-synchronised mouse move.
+                if kind != "click" {
+                    self.mouse(c, "mouseMoved", x, y, false).await?;
+                }
+                if kind == "hover" {
+                    return Ok(());
+                }
+                if kind == "wheel" {
+                    self.cmd(c,"Input.dispatchMouseEvent",json!({"type":"mouseWheel","x":x,"y":y,"deltaX":step["dx"].as_f64().unwrap_or(0.),"deltaY":num(step,"dy")?})).await?;
+                    return Ok(());
+                }
+                if kind == "drag" && step["ref"].is_u64() {
+                    let check = self.target(c, step, kind).await?;
+                    if check != point {
+                        return Err("target_moved".into());
+                    }
+                }
+                let (to_x, to_y) = if kind == "drag" {
+                    (num(step, "toX")?, num(step, "toY")?)
+                } else {
+                    (x, y)
+                };
+                if let Err(e) = self.mouse(c, "mousePressed", x, y, true).await {
+                    if kind == "click" && self.frame.is_some() && e.to_string() == "occluded" {
+                        return Err(Blocked("occluded").into());
+                    }
+                    return Err(e);
+                }
+                if kind == "drag" {
+                    for k in 1..=15 {
+                        let t = k as f64 / 15.;
+                        self.mouse(
+                            c,
+                            "mouseMoved",
+                            x + t * (to_x - x),
+                            y + t * (to_y - y),
+                            true,
+                        )
+                        .await
+                        .map_err(after_press)?;
+                    }
+                }
+                self.mouse(c, "mouseReleased", to_x, to_y, false)
+                    .await
+                    .map_err(after_press)?;
+            }
+            _ => return Err("unknown input".into()),
+        }
+        Ok(())
+    }
+    // No sleep or additional round trip on the ordinary input path.
+    // Only retry an explicitly blocked preflight on the same live reference.
+    async fn guarded_input(&mut self, c: &mut Pipe, step: &V, delay: u32) -> Result<V> {
+        let initial = match self.input(c, step).await {
+            Ok(()) => {
+                let mut out = self.observe(c, false, delay).await?;
+                out["dispatched"] = json!(true);
+                return Ok(out);
+            }
+            Err(e) if e.is::<Blocked>() => e,
+            Err(e) => return Err(e),
+        };
+        let mut cause = initial.to_string();
+        let start = Instant::now();
+        let mut old = self.view.clone();
+        let mut sent = false;
+        let mut out = loop {
+            let mut update = self.observe(c, false, 16).await?;
+            if update["reason"].is_string() {
+                break update;
+            }
+            if start.elapsed() >= Duration::from_millis(1000) {
+                update["reason"] = json!(cause);
+                break update;
+            }
+            match self.input(c, step).await {
+                Ok(()) => {
+                    sent = true;
+                    break self.observe(c, false, delay).await?;
+                }
+                Err(e) if e.is::<Blocked>() => cause = e.to_string(),
+                Err(e)
+                    if matches!(
+                        e.to_string().as_str(),
+                        "stale_ref" | "disabled" | "not_editable" | "not_checkable" | "focus_lost"
+                    ) =>
+                {
+                    update["reason"] = json!(e.to_string());
+                    break update;
+                }
+                Err(e) => return Err(e),
+            }
+        };
+        if old.doc == self.view.doc && old.rev != self.view.rev {
+            // Include all intermediate removals (e.g. a loading veil) and
+            // the final action in one coherent delta relative to the caller.
+            let mut delta = old.update(self.view.rows.clone(), ReadMode::Changes, false);
+            delta["revision"] = json!(self.view.rev);
+            if out["reason"].is_string() {
+                delta["reason"] = out["reason"].take();
+            }
+            out = delta;
+        }
+        out["dispatched"] = json!(sent);
+        Ok(out)
+    }
+    async fn request(&mut self, c: &mut Pipe, q: &V) -> Result<V> {
+        match strfield(q, "op")? {
+            "query" => controls::query(self, c, &q["step"]).await,
+            "back" | "forward" | "reload" | "url" | "title" | "downloads" => {
+                workflow::request(self, c, q).await
+            }
+            "navigate" => {
+                let url = strfield(q, "url")?;
+                if ![
+                    "http://",
+                    "https://",
+                    "file://",
+                    "data:text/html",
+                    "about:blank",
+                ]
+                .iter()
+                .any(|p| url.starts_with(p))
+                {
+                    return Err("invalid URL".into());
+                }
+                let before = c.generation(&self.session);
+                let nav = self.cmd(c, "Page.navigate", json!({"url":url})).await?;
+                if nav["errorText"].is_string() {
+                    return Err(nav["errorText"].to_string().into());
+                }
+                // Same-document transitions have no loader. The portable
+                // backend completes its own page.goto before replying.
+                if let Some(loader) = nav["loaderId"].as_str() {
+                    self.world = None;
+                    c.ready(
+                        &self.session,
+                        strfield(&nav, "frameId")?,
+                        loader,
+                        before,
+                        q["dom"] == true,
+                    )
+                    .await?;
+                }
+                Ok(json!({}))
+            }
+            #[cfg(feature = "diagnostics")]
+            "diagnostic" => self.eval(c, strfield(q, "expression")?, false).await,
+            "observe" => {
+                let wait = q["wait"].as_u64().unwrap_or(0).min(100) as u32;
+                self.observe_scope(
+                    c,
+                    if q["full"] == true && q["brief"] == true {
+                        ReadMode::Brief
+                    } else {
+                        ReadMode::requested(q["full"] == true)
+                    },
+                    wait,
+                    q["viewport"].as_bool(),
+                    None,
+                )
+                .await
+            }
+            "capture" => {
+                let mut args = json!({"format":"png","captureBeyondViewport":false});
+                if q["ref"].is_u64() {
+                    args["clip"] = self.target(c, q, "rect").await?;
+                    args["captureBeyondViewport"] = json!(true);
+                } else if q["clip"].is_object() {
+                    args["clip"] = if self.frame.is_none() {
+                        workflow::clip(self, c, &q["clip"]).await?
+                    } else {
+                        q["clip"].clone()
+                    }
+                }
+                if self.frame.is_some() && args["clip"].is_object() {
+                    let clip = &mut args["clip"];
+                    if !q["ref"].is_null() {
+                        let origin = self.eval(c, "[scrollX,scrollY]", true).await?;
+                        for (i, name) in ["x", "y"].iter().enumerate() {
+                            clip[*name] =
+                                json!(num(clip, name)? - origin[i].as_f64().unwrap_or(0.));
+                        }
+                    }
+                    clip.as_object_mut().unwrap().remove("viewport");
+                    windows::translate(self, c, clip).await?;
+                }
+                self.cmd(c, "Page.captureScreenshot", args).await
+            }
+            "input" => {
+                if q["prepared"] != true {
+                    let mut before = self.read(c, false).await?;
+                    if !before["reason"].is_null()
+                        || before["revision"] != q["revision"]
+                        || before["document"] != q["document"]
+                    {
+                        before["dispatched"] = json!(false);
+                        return Ok(before);
+                    }
+                }
+                let step = &q["step"];
+                let kind = strfield(step, "kind")?;
+                let delay = match kind {
+                    "wheel" | "drag" => WAIT_FOR_SCROLL,
+                    "click" | "hover" => 6,
+                    _ => 2,
+                };
+                if !matches!(kind, "select" | "date" | "choose" | "set") {
+                    return self.guarded_input(c, step, delay).await;
+                }
+                if self.frame.is_some() {
+                    let mut point = self.target(c, step, "preflight").await?;
+                    windows::translate(self, c, &mut point).await?;
+                }
+                let issue;
+                let mut sent = true;
+                {
+                    let mode = self
+                        .eval(c, &format!("surface.prepare({step})"), true)
+                        .await?;
+                    if mode == "ready" || mode == "calendar" {
+                        if kind == "choose" || mode == "calendar" {
+                            let mut action = step.clone();
+                            action["kind"] = json!(if kind == "choose" { "fill" } else { "click" });
+                            self.input(c, &action).await?;
+                        }
+                        issue = self
+                            .eval(c, &format!("surface.semantic({step})"), true)
+                            .await?;
+                        // Native field validation can fail before any edit.
+                        // Calendar and autocomplete already clicked or filled.
+                        if mode != "calendar"
+                            && kind != "choose"
+                            && matches!(
+                                issue.as_str(),
+                                Some(
+                                    "unsupported_control"
+                                        | "value_out_of_range"
+                                        | "invalid_number"
+                                        | "no_match"
+                                        | "ambiguous"
+                                        | "occluded"
+                                        | "stale_ref"
+                                )
+                            )
+                        {
+                            sent = false;
+                        }
+                    } else {
+                        sent = false;
+                        issue = mode;
+                    }
+                }
+                let mut out = self.observe(c, false, delay).await?;
+                if issue.is_string() && out["reason"].is_null() {
+                    out["reason"] = issue
+                }
+                out["dispatched"] = json!(sent);
+                Ok(out)
+            }
+            _ => Err("unknown operation".into()),
+        }
+    }
+}
+async fn dispatch(c: &mut Pipe, tabs: &mut HashMap<u64, Tab>, q: &V) -> Result<V> {
+    let key = q["tab"].as_u64().unwrap_or(0);
+    let op = strfield(q, "op")?;
+    if op == "version" {
+        return c.send("", "Browser.getVersion", json!({})).await;
+    }
+    if op == "open" {
+        if tabs.contains_key(&key) {
+            return Err("duplicate tab".into());
+        }
+        let mut params = json!({"url":"about:blank"});
+        let context = if c.workflow.persistent() {
+            String::new()
+        } else {
+            let ctx = c
+                .send(
+                    "",
+                    "Target.createBrowserContext",
+                    json!({"disposeOnDetach":true}),
+                )
+                .await?;
+            params["browserContextId"] = ctx["browserContextId"].clone();
+            let id = strfield(&ctx, "browserContextId")?.to_owned();
+            c.starting_context = Some(id.clone());
+            id
+        };
+        let (_, target) = tokio::try_join!(
+            workflow::setup(c, &context),
+            c.send("", "Target.createTarget", params)
+        )?;
+        let attach = c
+            .send(
+                "",
+                "Target.attachToTarget",
+                json!({"targetId":target["targetId"],"flatten":true}),
+            )
+            .await?;
+        let tab = Tab {
+            target_id: strfield(&target, "targetId")?.to_owned(),
+            session: strfield(&attach, "sessionId")?.to_owned(),
+            context,
+            ..Tab::default()
+        };
+        tab.setup(c, q, q["offline"] == true).await?;
+        tabs.insert(key, tab);
+        c.starting_context = None;
+        return Ok(json!({}));
+    }
+    if op == "dispose" {
+        let t = tabs.remove(&key).ok_or("tab not found")?;
+        c.clear_dialog(&t.session);
+        if t.context.is_empty() {
+            return c
+                .send("", "Target.closeTarget", json!({"targetId":t.target_id}))
+                .await;
+        }
+        c.send(
+            "",
+            "Target.disposeBrowserContext",
+            json!({"browserContextId":t.context}),
+        )
+        .await?;
+        return Ok(json!({}));
+    }
+    let tab = tabs.get_mut(&key).ok_or("tab not found")?;
+    let r = if op == "dialog" {
+        let accept = q["accept"].as_bool().ok_or("explicit accept required")?;
+        if !c.has_dialog(&tab.session) {
+            return Err("no pending dialog".into());
+        }
+        tab.cmd(
+            c,
+            "Page.handleJavaScriptDialog",
+            json!({"accept":accept,"promptText":q["text"].as_str().unwrap_or("")}),
+        )
+        .await?;
+        // The close event clears the answered dialog. A second dialog may
+        // already have opened in its handler, even with identical text.
+        if c.has_dialog(&tab.session) {
+            Err("dialog".into())
+        } else {
+            tab.observe_scope(c, ReadMode::Reconcile, 0, None, None)
+                .await
+        }
+    } else if c.has_dialog(&tab.session) {
+        Err("dialog".into())
+    } else {
+        tab.request(c, q).await
+    };
+    if let Some(d) = c.dialog(&tab.session) {
+        let v = &tab.view;
+        return Ok(
+            json!({"reason":"dialog","dialog":d,"from":v.rev,"revision":v.rev,"document":v.doc,"dispatched":null}),
+        );
+    }
+    r
+}
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<()> {
+    tokio::task::LocalSet::new().run_until(run()).await
+}
+async fn run() -> Result<()> {
+    let arg = std::env::args()
+        .nth(1)
+        .ok_or("supply browser executable or --agent")?;
+    if matches!(arg.as_str(), "--version" | "-V") {
+        println!("Que {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    if matches!(arg.as_str(), "--help" | "-h") {
+        println!(
+            "Que {} — browser automation for agents",
+            env!("CARGO_PKG_VERSION")
+        );
+        println!(
+            "Usage: CHROMIUM_PATH=/path/to/chrome-headless-shell que --agent [--offline] [--strict] [--script FILE | --workers N]"
+        );
+        println!("Run que --agent --help for commands.");
+        return Ok(());
+    }
+    if arg == "--agent" {
+        return agent::cli().await;
+    }
+    let mut pipe = Pipe::spawn(&arg)?;
+    let mut tabs = HashMap::new();
+    #[cfg(feature = "diagnostics")]
+    let mut agents = HashMap::<u64, agent::Agent>::new();
+    for line in io::stdin().lock().lines() {
+        let q: V = serde_json::from_str(&line?)?;
+        if q["op"] == "close" {
+            break;
+        }
+        let start = Instant::now();
+        let result = timeout(Duration::from_secs(15), async {
+            #[cfg(feature = "diagnostics")]
+            {
+                let key = q["tab"].as_u64().unwrap_or(0);
+                if q["op"] == "dispose" {
+                    agents.remove(&key);
+                }
+                if q["op"] == "agent" {
+                    let agent = agents.entry(key).or_default();
+                    agent.benchmark = q["benchmark"] == true;
+                    agent.budget = q["budget"].as_u64().unwrap_or(40) as usize;
+                    agent.clip = q["clip"].clone();
+                    return agent
+                        .run(&mut pipe, &mut tabs, key, strfield(&q, "script")?)
+                        .await;
+                }
+            }
+            dispatch(&mut pipe, &mut tabs, &q).await
+        })
+        .await;
+        let stop = result.is_err();
+        let mut msg = match result {
+            Ok(Ok(v)) => json!({"result":v}),
+            Ok(Err(e)) => json!({"error":e.to_string()}),
+            Err(_) => json!({"error":"driver_timeout"}),
+        };
+        msg["ms"] = json!(start.elapsed().as_secs_f64() * 1000.);
+        println!("{msg}");
+        io::stdout().flush()?;
+        if stop {
+            break;
+        }
+    }
+    pipe.close().await;
+    Ok(())
+}

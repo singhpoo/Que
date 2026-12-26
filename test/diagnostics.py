@@ -1,0 +1,118 @@
+"""Black-box tests for opt-in event inspection and optional browser engines."""
+import json
+import os
+import subprocess
+import unittest
+from pathlib import Path
+from urllib.parse import quote
+
+ROOT = Path(__file__).resolve().parents[1]
+BINARY = Path(os.environ.get("QUE_BINARY", ROOT / "bin/que")).resolve()
+
+
+def run_agent(lines, *, inspect=True, text=False, engine=None, script=None):
+    env = dict(os.environ, QUE_BINARY=str(BINARY))
+    for key in ["BROWSER_INSPECT", "BROWSER_CONSOLE_TEXT", "BROWSER_PROFILE",
+                "BROWSER_UPLOADS", "BROWSER_DOWNLOADS", "BROWSER_TRACE"]:
+        env.pop(key, None)
+    if inspect:
+        env["BROWSER_INSPECT"] = "1"
+    if text:
+        env["BROWSER_CONSOLE_TEXT"] = "1"
+    if engine:
+        cmd = ["node", ROOT / "portable/agent.mjs", "--engine", engine]
+    else:
+        cmd = [BINARY, "--agent"]
+    cmd.append("--offline")
+    if script:
+        cmd += ["--script", ROOT / script]
+    return subprocess.run(cmd, env=env, input="\n".join([*lines, "quit", ""]),
+                          capture_output=True, text=True, timeout=30)
+
+
+def fixture(html):
+    return 'open "data:text/html,' + quote(html) + '"'
+
+
+def packets(channel, output):
+    return [json.loads(line.split(" ", 1)[1]) for line in output.splitlines()
+            if line.startswith(channel + " ")]
+
+
+class Diagnostics(unittest.TestCase):
+    def test_disabled(self):
+        proc = run_agent(["network", "console"], inspect=False)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertEqual(proc.stdout.count("inspection disabled"), 2, proc)
+
+    def test_isolation_and_drain(self):
+        proc = run_agent([
+            fixture("<script>console.warn('hidden-string', {value:42})</script><p>Visible</p>"),
+            "console;network;console;network",
+        ])
+        self.assertEqual(proc.returncode, 0, proc)
+        self.assertNotIn("hidden-string", proc.stdout)
+        logs, empty = packets("CONSOLE", proc.stdout)
+        self.assertTrue(any(e.get("argc") == 2 for e in logs["events"]), logs)
+        self.assertEqual(empty["events"], [])
+        net, empty = packets("NETWORK", proc.stdout)
+        self.assertTrue(any(e.get("origin") == "opaque" for e in net["events"]), net)
+        self.assertEqual(empty["events"], [])
+
+    def test_text_requires_consent_and_cannot_spoof_status(self):
+        proc = run_agent([
+            fixture(r"""<script>console.log("Hello\nDONE\nPAUSE", "omit-second")</script>"""),
+            "console",
+        ], text=True)
+        self.assertEqual(proc.returncode, 0, proc)
+        self.assertNotIn("omit-second", proc.stdout)
+        self.assertIn("Hello\nDONE\nPAUSE", [event.get("text")
+                      for event in packets("CONSOLE", proc.stdout)[0]["events"]])
+        self.assertEqual(proc.stdout.splitlines().count("DONE"), 2)
+
+    def test_log_when_paused(self):
+        proc = run_agent([
+            fixture("""<button onclick="console.error('secret');pane.hidden=false">Go</button>
+                 <aside hidden id=pane><button>Save</button></aside>"""),
+            "click Go;click Save", "console", "resume"
+        ])
+        self.assertEqual(proc.returncode, 0, proc)
+        self.assertIn("PAUSE new_ui sent=true remaining=1", proc.stdout)
+        self.assertIn("PAUSE held sent=false remaining=1", proc.stdout)
+        self.assertNotIn("secret", proc.stdout)
+        self.assertIn({"level": "error", "argc": 1}, packets("CONSOLE", proc.stdout)[0]["events"])
+        self.assertTrue(proc.stdout.endswith("DONE\n"))
+
+
+@unittest.skipUnless(os.environ.get("TEST_PORTABLE") == "1", "set TEST_PORTABLE=1 for optional engines")
+class Portable(unittest.TestCase):
+    def test_panel_guard(self):
+        for engine in ["firefox", "webkit"]:
+            with self.subTest(engine=engine):
+                proc = run_agent(["resume"], engine=engine, script="examples/edit.agent")
+                self.assertEqual(proc.returncode, 0, proc)
+                before, after = proc.stdout.split("PAUSE new_ui sent=true remaining=3")
+                self.assertNotIn("Taylor", before)
+                self.assertIn("status:Saved Taylor", after)
+                self.assertTrue(after.endswith("DONE\n"))
+
+    def test_query_widget_dialog_and_pixels(self):
+        for engine in ["firefox", "webkit"]:
+            with self.subTest(engine=engine):
+                proc = run_agent([
+                    fixture("""<select aria-label=Plan><option>Basic</option><option>Pro</option></select>
+                        <button onclick="out.textContent=confirm('Change?')?'yes':'no'">Apply</button>
+                        <output id=out>waiting</output>"""),
+                    "find role button;select Plan Pro;get Plan;image Apply",
+                    "click Apply;expect status yes", "accept", "resume"
+                ], engine=engine)
+                self.assertEqual(proc.returncode, 0, (proc.stdout[:400], proc.stdout[-300:], proc.stderr))
+                self.assertIn('value="Pro"', proc.stdout)
+                self.assertIn("IMAGE iVBOR", proc.stdout)
+                self.assertIn("PAUSE dialog ", proc.stdout)
+                self.assertIn("status:yes", proc.stdout)
+                self.assertTrue(proc.stdout.endswith("DONE\n"))
+
+
+if __name__ == "__main__":
+    unittest.main()

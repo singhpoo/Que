@@ -1,0 +1,123 @@
+"""Async client checks with controlled ordering, no wall-clock speed assertions."""
+import asyncio
+import json
+import re
+import sys
+import unittest
+from urllib.parse import quote
+
+import native
+
+sys.path.insert(0, str(native.ROOT))
+from que import AsyncBrowser, BrowserError
+
+
+def page(body):
+    return "open data:text/html," + quote(body)
+
+
+class Client(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.entered = asyncio.Queue()
+        self.release = asyncio.Event()
+        self.requests = []
+
+        async def serve(reader, writer):
+            try:
+                path = (await reader.readuntil(b"\r\n\r\n")).split()[1].decode()
+                self.requests.append(path)
+                if path == "/gate":
+                    self.entered.put_nowait(path)
+                    await self.release.wait()
+                    html = '<h1>Done</h1>'
+                elif path == "/home":
+                    html = """<h1>Start</h1><button onclick="location.href='/gate'">Navigate</button>"""
+                elif path == "/store":
+                    html = """<button>Stored</button><script>
+                        localStorage.setItem("slot","saved")
+                        document.cookie = 'id=present;path=/'
+                    </script>"""
+                elif path == "/inspect":
+                    html = """<button>Stored</button><output></output>
+                    <script>document.querySelector('output').textContent =
+                        [localStorage.getItem('slot') || 'empty', document.cookie || 'none'].join(' ')</script>"""
+                else:
+                    html = "unused"
+                writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n"
+                             b"Connection: close\r\nCache-Control: no-store\r\n\r\n"+html.encode())
+                await writer.drain()
+            except (ConnectionError, asyncio.IncompleteReadError):
+                pass
+            finally:
+                writer.close()
+        s = await asyncio.start_server(serve, "127.0.0.1", 0)
+        self.root = "open http://127.0.0.1:"+str(s.sockets[0].getsockname()[1])
+        self.addAsyncCleanup(s.wait_closed)
+        self.addCleanup(s.close)
+        self.addCleanup(self.release.set)
+
+    async def test_caller_cancellation_recovers_original_without_replay(self):
+        async with AsyncBrowser(2) as b:
+            first = asyncio.create_task(b.run(0, self.root+"/gate"))
+            await asyncio.wait_for(self.entered.get(), 8)
+            with self.assertRaisesRegex(BrowserError, "busy"):
+                await b.run(0, "reset")
+            first.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await first
+            with self.assertRaisesRegex(BrowserError, "recover"):
+                await b.run(0, "tabs")
+            self.assertEqual((await b.run(1, page("<h1>Fast</h1>")))["status"], "DONE")
+            self.release.set()
+            reply = await b.recover(0)
+            self.assertEqual(reply["worker"], 0)
+            self.assertIn("heading:Done", reply["text"])
+            self.assertEqual(self.requests.count("/gate"), 1)
+            with self.assertRaises(BrowserError):
+                await b.recover(0)
+            self.assertEqual((await b.run(0, "expect heading Done"))["status"], "DONE")
+
+    async def test_reset_is_fresh_and_does_not_rebind_refs_or_touch_neighbors(self):
+        async with AsyncBrowser(2) as b:
+            a, _ = await asyncio.gather(*(b.run(i, self.root+"/store") for i in range(2)))
+            ref = re.search(r"(\d+) button:Stored",a["text"])[1]
+            await b.run(0, "newtab")
+            self.assertEqual((await b.run(0, "reset"))["status"], "DONE")
+            clean, saved = await asyncio.gather(*(b.run(i,self.root+"/inspect") for i in range(2)))
+            self.assertIn("status:empty none",clean["text"])
+            self.assertIn("status:saved id=present",saved["text"])
+            self.assertEqual((await b.run(0, "click "+ref))["reason"],"stale_ref")
+            await b.run(0, "cancel")
+            self.assertEqual(len(json.loads((await b.run(0,"tabs"))["text"][5:])),1)
+
+    async def test_pending_reset_rejected_and_shutdown_reports_errors(self):
+        with self.assertRaisesRegex(BrowserError, "errors or unresolved"):
+            async with AsyncBrowser(1,offline=True) as b:
+                await b.run(0,page('<button disabled>No</button>'))
+                self.assertEqual((await b.run(0,"click No"))["status"],"PAUSE")
+                self.assertEqual((await b.run(0,"reset"))["status"],"ERROR")
+                self.assertEqual((await b.run(0,"cancel"))["status"],"DONE")
+
+    async def test_eof_pending_pause_fails_even_in_non_strict_mode(self):
+        with self.assertRaises(BrowserError):
+            async with AsyncBrowser(1,offline=True) as b:
+                await b.run(0,page('<button disabled>No</button>'))
+                self.assertEqual((await b.run(0,"click No"))["status"],"PAUSE")
+
+    async def test_validation_and_multiline_text(self):
+        for n in (0,17,True,2.5):
+            with self.assertRaises(ValueError):
+                AsyncBrowser(n)
+        async with AsyncBrowser(1,offline=True) as b:
+            for idx, batch in [(True,"tabs"),(-1,"tabs"),(1,"tabs"),(0,"  "),(0,"é"*32769)]:
+                with self.assertRaises(ValueError):
+                    await b.run(idx,batch)
+            result = await b.run(0,page('<input aria-label=Code>')+'\nfill Code "東京; DONE"\nget Code')
+            self.assertEqual(result["status"],"DONE")
+            self.assertIn("東京; DONE",result["text"])
+        with self.assertRaises(BrowserError):
+            await b.run(0,"full")
+
+
+if __name__ == '__main__':
+    unittest.main()
