@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-LyLdqScyQovASdW7aKS7wK979+H3K1ckat1OTzAtc+Q='; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Que vs Playwright Rust · Browser benchmark</title>
+<style>
+:root{color-scheme:light;--bg:#f7f8f6;--paper:#fff;--ink:#152827;--sub:#506561;--muted:#5c6d69;--rule:#d9e1dc;--q:#006d5d;--qa:#008a73;--qb:#e5f5ee;--r:#6243b2;--ra:#8164ca;--rb:#f1edfc;--warning:#934400;--amber:#fff0df;--shade:#f1f4f1;--mono:ui-monospace,"SFMono-Regular",Consolas,monospace;--radius:16px}
+*{box-sizing:border-box}
+.a11y{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%);margin:-1px;padding:0}
+html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+h1,h2,h3,p{margin:0}a{color:var(--q);text-underline-offset:3px}a:hover{text-decoration-thickness:2px}button,input,select{font:inherit;color:inherit}button,select,summary{cursor:pointer}button,a,input,summary,select{touch-action:manipulation}button:focus-visible,summary:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--r);outline-offset:3px}
+button,select,input[type=search]{border:1px solid var(--rule);background:var(--paper);border-radius:8px;min-height:38px;padding:8px 12px;font-size:13px;font-weight:550;transition:background .14s}
+button:hover,summary:hover,select:hover{background:var(--shade)}
+button.primary{display:inline-flex;align-items:center;gap:8px;background:var(--ink);color:var(--paper);border-color:var(--ink)}
+button.primary:hover{background:var(--q);border-color:var(--q)}
+.wrap{max-width:1192px;margin:auto;padding:0 36px}
+header{background:var(--paper);border-bottom:1px solid var(--rule)}
+.head{display:flex;align-items:center;gap:24px;min-height:72px}
+.brand{display:inline-flex;align-items:center;gap:9px;font-size:23px;line-height:1;font-weight:780;letter-spacing:-1px;color:var(--ink);text-decoration:none}
+.brand svg{color:var(--q)}
+nav{display:flex;align-items:center;gap:23px;flex-wrap:wrap;margin-left:auto}
+nav a{font-size:13px;font-weight:550;color:var(--sub);text-decoration:none}
+nav a:hover{color:var(--q)}
+header .primary{margin-left:4px}
+.intro{padding:50px 0 30px}
+.kicker,.flag,.sectionId,.tag{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.kicker{display:flex;gap:10px 20px;align-items:center;flex-wrap:wrap;color:var(--sub)}
+.flag{color:var(--q);padding:5px 9px;border-radius:5px;background:var(--qb)}
+h1{font-size:clamp(38px,5.3vw,68px);font-weight:700;line-height:1.1;letter-spacing:-.045em;margin:18px 0 14px}
+h1 span{padding:0 .05em;font-weight:400;color:var(--muted);letter-spacing:-.05em}
+.lead{font-size:18px;line-height:1.55;max-width:885px;color:var(--sub);text-wrap:pretty}
+.scorecard{display:grid;grid-template-columns:repeat(3,1fr);background:var(--paper);border:1px solid var(--rule);border-radius:var(--radius);box-shadow:0 2px 3px #00271904}
+.stat{padding:23px 26px;min-width:0}
+.stat+.stat{border-left:1px solid var(--rule)}
+.stat h3{font-weight:600;font-size:15px;letter-spacing:-.015em}
+.stat p,.footnote,.small,.note,figcaption{font-size:13px;color:var(--sub)}
+.score{display:flex;align-items:baseline;gap:8px;line-height:1.3;margin-top:14px}
+.score+.score{margin:4px 0 13px}
+.score span:first-child,.ser{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:600}
+.score b{font-size:clamp(21px,2.4vw,31px);line-height:1.23;letter-spacing:-.04em;font-weight:620;margin-left:auto}
+.score small{font-size:.6em;letter-spacing:-.01em;font-weight:450;color:var(--sub)}
+.q{color:var(--q)}.r{color:var(--r)}
+.ser:before{content:"";display:inline-block;width:9px;height:9px;flex-shrink:0;background:currentColor;border-radius:50%}
+.ser.r:before{border-radius:2px}
+.stat .result{margin-top:11px;font-size:14px;font-weight:550;color:var(--ink)}
+.note,.footnote{margin-top:13px;line-height:1.6}
+.footnote{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}
+.section{margin-top:52px}
+.sectionId{color:var(--q);margin-bottom:7px}
+h2{font-size:clamp(24px,3vw,33px);line-height:1.18;letter-spacing:-.036em;font-weight:660;text-wrap:balance}
+h3{font-size:18px;font-weight:640;letter-spacing:-.018em}
+.section>p:not(.sectionId){max-width:885px;color:var(--sub);margin-top:10px}
+.panel{background:var(--paper);border:1px solid var(--rule);border-radius:var(--radius);margin-top:19px;overflow:hidden}
+.tools,.legends,.line,.pair,.barrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.tools{padding:18px 22px;gap:12px 22px;border-bottom:1px solid var(--rule);justify-content:space-between}
+.legends{gap:14px}
+.legends .ser{white-space:nowrap}
+.inline{display:inline-flex;align-items:center;gap:9px;flex-wrap:wrap;font-weight:550;font-size:13px}
+.inline input[type=checkbox]{accent-color:var(--q);width:16px;height:16px;margin:0}
+.inline select{font-weight:540;max-width:100%;padding-right:8px}
+.tabs{display:inline-flex;gap:3px;background:var(--shade);border-radius:9px;padding:3px;max-width:100%}
+.tabs button{background:none;color:var(--sub);border:1px solid transparent;min-height:32px;padding:6px 12px;line-height:1.2}
+.tabs button[aria-pressed=true]{background:var(--paper);color:var(--ink);border-color:var(--rule);box-shadow:0 1px 2px #13262908}
+.sub{font-size:13px;font-weight:450;display:block;margin-top:2px;color:var(--sub)}
+.scroll{position:relative;overflow:auto;overscroll-behavior-x:contain}
+table{width:100%;border-collapse:collapse;font-size:14px;line-height:1.42;font-variant-numeric:tabular-nums}
+th,td{padding:14px 17px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--rule)}
+thead th{font-weight:550;font-size:12px;color:var(--sub);background:var(--shade);vertical-align:bottom}
+tbody th,tfoot th{font-weight:570;color:var(--ink)}
+th:first-child,td:first-child{text-align:left;padding-left:22px}
+th:last-child,td:last-child{padding-right:22px}
+tbody tr:last-child>*{border-bottom:0}
+tfoot th,tfoot td,.total>*{font-weight:650;border-top:1px solid var(--rule);border-bottom:0;background:var(--shade)}
+td .sub{font-size:12px}
+.qv{color:var(--q);font-weight:580}.rv{color:var(--r);font-weight:580}
+.bad{color:var(--warning);background:var(--amber);padding:3px 6px;border-radius:5px;font-size:12px;font-weight:600}
+.hint{padding:13px 22px;border-top:1px solid var(--rule);color:var(--sub);font-size:13px}
+.bars{min-width:200px;width:30%;text-align:left}
+.barrow{gap:9px;flex-wrap:nowrap;line-height:1.2}
+.barrow+.barrow{margin-top:5px}
+.bar-track{position:relative;flex:1;background:var(--shade);border-radius:2px;height:8px}
+.bar-track i{display:block;height:100%;border-radius:2px;background:var(--qa)}
+.barrow.r .bar-track i{background:var(--ra)}
+.barrow b{min-width:49px;text-align:right;font-weight:550;font-size:13px}
+.more{border:0;padding:0;min-height:30px;display:inline-flex;align-items:center;gap:7px;color:var(--ink);background:transparent;font-weight:600;font-size:14px}
+.more:after{content:"↗";font-size:14px;color:var(--sub)}
+.more:hover{color:var(--q);background:transparent;text-decoration:underline}
+#suites tr:hover td,#suites tr:hover th{background:var(--bg)}
+.link{border:0;background:transparent;padding:4px 0;min-height:30px;text-align:left;color:var(--q)}
+.link:hover{background:none;text-decoration:underline}
+details>summary{list-style:none;padding:17px 22px;font-weight:610;display:flex;align-items:center;gap:10px;justify-content:space-between}
+details>summary::-webkit-details-marker{display:none}
+details>summary:after{content:"+";font:20px/1 var(--mono);color:var(--q)}
+details[open]>summary:after{content:"−"}
+details[open]>summary{border-bottom:1px solid var(--rule)}
+details.panel{margin-top:12px}
+#cases .tools{justify-content:flex-start}
+input[type=search]{min-width:0;width:220px;font-weight:430}
+#case-table td,#case-table th{padding:11px 13px}
+#case-table th:first-child{padding-left:22px}
+#case-table .link{font-family:var(--mono);font-size:12px;letter-spacing:-.02em}
+#case-table .link:before{content:"+";display:inline-block;width:18px}
+#case-table .link[aria-expanded=true]:before{content:"−"}
+#case-table .extra>td{background:var(--shade);padding:14px 20px}
+.inner{display:inline-table;width:100%;font-size:13px;background:var(--paper)}
+.bottomline{padding:12px 22px;border-top:1px solid var(--rule);justify-content:space-between}
+button:disabled{opacity:.42;cursor:default}
+[hidden]{display:none!important}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.blurb{padding:21px 23px}
+.blurb p{margin-top:7px;color:var(--sub);font-size:14px}
+.blurb h3{font-size:17px}
+.narrative{display:grid;grid-template-columns:160px minmax(0,1fr);gap:12px 19px;margin:0;padding:22px;color:var(--sub);font-size:14px}
+.narrative dt{font-weight:600;color:var(--ink)}
+.narrative dd{margin:0;min-width:0}
+.audit{padding:0 24px}
+.audit article{display:grid;grid-template-columns:minmax(145px,.75fr) 2.35fr;gap:20px;padding:20px 0}
+.audit article+article{border-top:1px solid var(--rule)}
+.audit h3{font-size:16px}
+.audit p{font-size:14px;color:var(--sub)}
+.audit b{font-weight:620;color:var(--ink)}
+code{font:12px/1.6 var(--mono);background:var(--shade);padding:2px 4px;overflow-wrap:anywhere;border-radius:4px}
+footer{padding:28px 0;margin:40px 0 0;border-top:1px solid var(--rule);color:var(--sub);display:flex;gap:16px;justify-content:space-between;font-size:13px}
+.nojs{color:var(--warning)}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1919;--paper:#152222;--ink:#ecf3ef;--sub:#b7c9c5;--muted:#9fbbb2;--rule:#304642;--q:#69ddbe;--qa:#44cfa9;--qb:#173a32;--r:#c8afff;--ra:#b397ee;--rb:#352d4d;--amber:#482e17;--warning:#ffcb8f;--shade:#203130}}
+@media(max-width:980px){.wrap{padding:0 24px}.stat{padding:21px 17px}.score span:first-child{font-size:12px}.score b{font-size:24px}.head{gap:15px}nav{gap:16px}th,td{padding:12px}}
+@media(max-width:790px){.scorecard,.split{grid-template-columns:1fr}.stat+.stat{border-left:0;border-top:1px solid var(--rule)}.stat{display:grid;grid-template-columns:1fr 1fr;column-gap:14px;padding:16px 20px}.stat h3,.stat .result{grid-column:1/-1}.score,.score+.score{display:block;margin:7px 0 0}.score b{display:block;font-size:28px}.stat .result{margin-top:6px}.head{padding:14px 0;flex-wrap:wrap;gap:12px}.head .primary{margin-left:auto}nav{order:3;flex-basis:100%;justify-content:space-between;gap:8px}nav a{font-size:12px}.intro{padding:30px 0 22px}.section{margin-top:36px}.lead{font-size:16px}.split{gap:0}.narrative{grid-template-columns:1fr;gap:5px}.narrative dd+dt{margin-top:12px}.audit article{grid-template-columns:1fr;gap:5px}.audit{padding:0 17px}.tools{padding:14px 16px}.wrap{padding:0 16px}.kicker{font-size:10px;gap:8px 12px}h1{font-size:clamp(35px,8.2vw,52px)}.tabs button{font-size:12px;padding:8px}.case-search{width:100%}.case-search input[type=search]{width:100%}.legends{gap:13px}input[type=search],select{font-size:16px}.score span:first-child{font-size:13px}.panel{border-radius:12px}#case-table th:first-child,#case-table td:first-child{position:sticky;left:0;background:var(--paper);max-width:47vw;white-space:normal;overflow-wrap:anywhere}#case-table .extra td:first-child{position:static}.scroll table th,.scroll table td{padding:11px}.bars{min-width:148px}.footnote{font-size:12px}footer{flex-wrap:wrap}}
+@media(max-width:390px){.stat{padding:14px}.score b{font-size:25px}.score span:first-child{font-size:12px}.brand{font-size:21px}.tabs{flex-wrap:wrap}nav a{font-size:11px}}
+@media(max-width:735px){
+ table:is(.overview,.decisions,.batches),:is(.overview,.decisions,.batches) :is(tbody,tfoot){display:block;width:100%}
+ :is(.overview,.decisions,.batches) thead{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+ :is(.overview,.decisions,.batches) tr{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;padding:15px 17px;border-bottom:1px solid var(--rule)}
+ :is(.overview,.decisions,.batches) tr:last-child{border-bottom:0}
+ :is(.overview,.decisions,.batches) :is(tbody,tfoot) tr>*{padding:0;white-space:normal;text-align:left;border:0;min-width:0;font-size:14px}
+ :is(.overview,.decisions,.batches) tr th{grid-column:1/-1;align-self:center}
+ :is(.overview,.decisions,.batches) tr td:before{display:block;font-size:11px;color:var(--sub);font-weight:500;margin-bottom:3px}
+ .overview tr td:nth-child(2):before{content:'Que passed'}
+ .overview tr td:nth-child(3):before{content:'Rust passed'}
+ .overview tr td:nth-child(4):before{content:'Pairs timed'}
+ .overview tr td:nth-child(5):before{content:'Median time · ms'}
+ .overview tr td:nth-child(6):before{content:'Que tokens'}
+ .overview tr td:nth-child(7):before{content:'Rust tokens'}
+ .overview tr td.bars{grid-column:1/-1;width:100%}
+ .overview tr td:nth-child(4),.decisions tr td:nth-child(2),.batches tr td:nth-child(2){grid-area:1 / 2 / 2 / 3;justify-self:end;align-self:center;text-align:right}
+ .overview tr td:nth-child(4):before,.decisions tr td:nth-child(2):before,.batches tr td:nth-child(2):before{display:inline;margin-right:6px}
+ .overview tr th,.decisions tr th,.batches tr th{grid-column:1/2}
+ .overview tfoot tr,.decisions .total{border-top:1px solid var(--rule);background:var(--shade)}
+ .decisions tr td:nth-child(2):before{content:'Decisions'}
+ .decisions tr td:nth-child(3):before{content:'Que ms · p50 / p95'}
+ .decisions tr td:nth-child(4):before{content:'Rust ms · p50 / p95'}
+ .decisions tr td:nth-child(5):before{content:'Que tokens · p50'}
+ .decisions tr td:nth-child(6):before{content:'Rust tokens · p50'}
+ .decisions tr td:nth-child(7){grid-column:1/-1}
+ .decisions tr td:nth-child(7):before{content:'Fewer tokens with Que';display:inline;margin-right:6px}
+ .batches tr td:nth-child(2):before{content:'Workers'}
+ .batches tr td:nth-child(3):before{content:'Setup · ms'}
+ .batches tr td:nth-child(4):before{content:'Batch p50 · ms'}
+ .batches tr td:nth-child(5):before{content:'Batch p95 · ms'}
+ .batches tr td:nth-child(6):before{content:'Setup + batch · ms'}
+ .batches tr td:nth-child(7):before{content:'Per job · ms'}
+ .batches tr td:nth-child(8):before{content:'Memory · MiB'}
+ #case-table .link{display:block;max-width:40vw;overflow-wrap:anywhere;white-space:normal}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+@media print{body{background:#fff;color:#111;font-size:10pt;print-color-adjust:exact}.wrap{padding:0;max-width:100%}nav,.primary,.link,.tabs,.tools button,.bottomline,footer a{display:none!important}.section{margin-top:26px}h1{font-size:36px}.intro{padding:12px 0}h2{font-size:21px}tr,.stat,.blurb{break-inside:avoid}.scroll{overflow:visible}table{font-size:10px}th,td,th:first-child,td:first-child{padding:7px 4px}thead th{font-size:10px}.bars{min-width:110px}.panel{overflow:visible}.scorecard{grid-template-columns:repeat(3,1fr)}}
+</style>
+</head>
+<body id="top">
+<header>
+  <div class="wrap"><div class="head">
+    <a href="#top" class="brand" aria-label="Que benchmark home">
+      <svg width="29" height="29" viewBox="0 0 32 32" aria-hidden="true"><circle cx="14.7" cy="14.7" r="11.2" stroke="currentColor" fill="none" stroke-width="5.5"/><path d="M17 17L29 29" stroke="currentColor" stroke-linecap="round" stroke-width="5.5"/></svg>Que
+    </a>
+    <nav aria-label="Report sections">
+      <a href="#results">Results</a><a href="#agent">Agent tasks</a><a href="#workers">Workers</a><a href="#audit">Audit</a><a href="#methods">Methods</a>
+    </nav>
+    <button class="primary" id="download" type="button" aria-label="Download scored trials for all policies as CSV">
+      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v11m-5-5 5 5 5-5M3 13v4h14v-4"/></svg>
+      Export trials
+    </button>
+  </div></div>
+</header>
+<main class="wrap">
+  <div class="intro">
+    <div class="kicker"><span class="flag">Browser benchmark</span><span>26 Dec 2026 · UTC</span><span>Chromium 156</span></div>
+    <h1>Que <span>vs</span> Playwright Rust</h1>
+    <p class="lead">Que completed 25 more trials and took 46% less time on the trials both tools passed. Playwright Rust returned fewer tokens with targeted reads. Que used fewer when both tools had to show the agent what changed.</p>
+  </div>
+  <div class="scorecard" aria-label="Headline results for the targeted-read baseline">
+    <div class="stat">
+      <h3>Verified outcomes</h3>
+      <div class="score q"><span class="ser">Que</span><b>630<small> / 630</small></b></div>
+      <div class="score r"><span class="ser r">Playwright Rust</span><b>605<small> / 630</small></b></div>
+      <p class="result">100% vs 96.0% across six suites</p>
+    </div>
+    <div class="stat">
+      <h3>Time on 605 shared successes</h3>
+      <div class="score q"><span class="ser">Que</span><b>49.25<small> s</small></b></div>
+      <div class="score r"><span class="ser r">Playwright Rust</span><b>91.20<small> s</small></b></div>
+      <p class="result">Que was faster in 583 of 605 pairs</p>
+    </div>
+    <div class="stat">
+      <h3>Observation tokens on those pairs</h3>
+      <div class="score q"><span class="ser">Que</span><b>104,549</b></div>
+      <div class="score r"><span class="ser r">Playwright Rust</span><b>80,434</b></div>
+      <p class="result">Targeted reads used 23% fewer tokens</p>
+    </div>
+  </div>
+  <div class="footnote"><span>Scripted local tests · Playwright Rust using targeted reads · Times are sums of individual trials.</span><a href="#agent">Compare agent observations ↓</a></div>
+  <noscript><p class="nojs">Enable local JavaScript to inspect individual trials, switch baselines and export the data.</p></noscript>
+  <section class="section" id="results">
+    <p class="sectionId">01 / Paired trials</p>
+    <h2>How the six suites compare</h2>
+    <p>The targeted scripts already know which controls to read. Scoped and full snapshots give the caller more context. Switch the Playwright Rust policy to compare the suites that ran it.</p>
+    <div class="panel">
+      <div class="tools">
+        <label class="inline">Playwright Rust observations
+          <select id="policy"><option value="0">Targeted reads</option><option value="1">Scoped snapshots</option><option value="2">Full snapshots</option></select>
+        </label>
+        <div class="tabs" role="group" aria-label="Time and token comparison basis"><button id="shared" aria-pressed="true">Both passed</button><button id="attempts" aria-pressed="false">All attempts</button></div>
+      </div>
+      <div class="scroll">
+        <table class="overview" aria-label="Completion, median time and token totals by suite">
+          <thead><tr><th>Suite</th><th class="q">Que<br>passed</th><th class="r">Rust<br>passed</th><th>Pairs<br>timed</th><th class="bars">Median time · ms</th><th class="q">Que<br>tokens</th><th class="r">Rust<br>tokens</th></tr></thead>
+          <tbody id="suites"></tbody><tfoot id="pooled"></tfoot>
+        </table>
+      </div>
+      <div class="hint">
+        <div class="legends"><span class="ser q">Que</span><span class="ser r">Playwright Rust</span><span>Lower time and token counts are better.</span></div>
+        <div id="basis" role="status"></div>
+      </div>
+    </div>
+    <details class="panel" id="cases">
+      <summary><span id="caseHeader">Inspect 78 test cases and individual trials</span></summary>
+      <div class="tools">
+        <label class="inline">Suite <select id="filter" aria-label="Filter test suite"></select></label>
+        <label class="inline case-search">Test <input type="search" id="query" placeholder="Find a test by name" autocomplete="off"></label>
+        <label class="inline"><input type="checkbox" id="missed">Cases with failures</label>
+        <button id="reset" type="button">Clear filters</button>
+      </div>
+      <div class="hint" id="caseNote" role="status"></div>
+      <div class="scroll">
+        <table id="case-table" aria-label="Per-test pass counts, latency and observation tokens">
+          <thead><tr><th>Test and suite</th><th>Passes<br>Que / Rust</th><th>Pairs</th><th class="q">Que ms<br>p50 · p95</th><th class="r">Rust ms<br>p50 · p95</th><th class="q">Que tokens<br>p50</th><th class="r">Rust tokens<br>p50</th></tr></thead>
+          <tbody id="caseRows"></tbody>
+        </table>
+      </div>
+      <div class="bottomline line"><span id="pageStat" class="small"></span><div class="line"><button type="button" id="prev">Previous</button><button type="button" id="next">Next</button></div></div>
+    </details>
+    <div class="split">
+      <article class="panel blurb">
+        <h3>Where Playwright Rust missed</h3>
+        <p>In the targeted runs, 18 of 25 misses came from a scaled cross-site iframe. The Save click timed out every time. Two nested frames and one sandboxed frame lacked a verified receipt. One cross-site review click timed out.</p>
+        <p>The other three misses involved a partially covered button and two actions during a layout animation. The <button class="link" id="failures">25 failed trials</button> remain in the accuracy score.</p>
+      </article>
+      <article class="panel blurb">
+        <h3>What changed with explicit waits</h3>
+        <p>On the moving button, Playwright Rust passed 34 of 36 targeted trials. Waiting for active animations to finish raised that to 36 of 36 in a separate run. Que passed all 36 in both runs.</p>
+        <p>In MiniWoB++ seed 218, Chromium hit the second button at the first button’s center. An independent Node Playwright check reached the first button at its exposed left edge. This diagnostic did not change the scores.</p>
+      </article>
+    </div>
+  </section>
+  <section class="section" id="agent">
+    <p class="sectionId">02 / Agent tasks</p>
+    <h2>What the agent would have to read</h2>
+    <p>Both tools passed 96 of 96 scripted trials. Each solver chose current references from the observed interface and verified the final receipt again. Que returned changes. Playwright Rust returned an AI accessibility snapshot after each decision.</p>
+    <div class="panel">
+      <div class="tools">
+        <h3>24 rounds per task</h3>
+        <div class="tabs" role="group" aria-label="Playwright Rust observation rendering"><button id="full" aria-pressed="true">Full AI snapshot</button><button id="delta" aria-pressed="false">Line changes</button></div>
+      </div>
+      <div class="scroll">
+        <table class="decisions" aria-label="Matched observation checkpoints by task">
+          <thead><tr><th>Task</th><th>Decisions</th><th class="q">Que ms<br>p50 · p95</th><th class="r">Rust ms<br>p50 · p95</th><th class="q">Que tokens<br>p50</th><th class="r">Rust tokens<br>p50</th><th>Fewer tokens<br>with Que</th></tr></thead>
+          <tbody id="taskRows"></tbody>
+        </table>
+      </div>
+      <div class="hint" id="agentNote" role="status"></div>
+    </div>
+    <p class="note">The three-task row uses each round’s sum before taking the median. The old-slot variant tests stale delivery choices separately. A decision excludes opening and the hidden receipt check. Observation tokens include the initial view. All latency measurements exclude model inference and token counting.</p>
+    <div class="split">
+      <article class="panel blurb"><h3>Delivery with an old option</h3><p>Que records every matching reference before the click, then returns fresh results in the intended panel. Rust counted existing radio buttons and waited for the next one to be appended. Both ignored the old slot in all 24 rounds.</p></article>
+      <article class="panel blurb"><h3>Fewer calls, same inputs</h3><p>In 16 archived replays, grouping a lookup with its click cut delivery from five decisions to four. Reviewing the changed fare table immediately cut booking from six decisions to five. Each replay still delivered seven inputs and reached the same final view.</p></article>
+    </div>
+  </section>
+  <section class="section" id="workers">
+    <p class="sectionId">03 / Parallel work</p>
+    <h2>Four workers finished 12 jobs in 514 ms</h2>
+    <p>Que took 1.77 seconds with one worker. Playwright Rust took 3.01 seconds with one and 887 ms with four. Both passed all 144 delayed-receipt jobs per configuration. Four Que workers used about 295 MiB more resident memory than one.</p>
+    <div class="panel">
+      <div class="scroll">
+        <table class="batches" aria-label="Rotated batches of twelve tasks, each repeated twelve times">
+          <thead><tr><th>Tool</th><th>Workers</th><th>Setup<br>ms</th><th>Batch p50<br>ms</th><th>Batch p95<br>ms</th><th>Setup + batch<br>ms</th><th>Per job<br>ms</th><th>Memory<br>MiB</th></tr></thead>
+          <tbody id="batchRows"></tbody>
+        </table>
+      </div>
+      <p class="hint">Medians across 12 rotating rounds, except where marked. Setup plus batch uses the median of paired sums. Memory is a sample of process-tree RSS after each batch. Shared pages may count more than once. Each worker serializes inputs on its own page.</p>
+    </div>
+    <div class="split">
+      <article class="panel blurb">
+        <h3>Changing the wait narrowed the gap</h3>
+        <p>In a separate four-worker test, Rust’s standard wait took 886 ms per batch. Overlapping the click and the receipt wait cut this to 820 ms. A fixture-specific browser predicate brought it to 700 ms. Que took 513 ms. Each configuration passed 144 jobs.</p>
+        <p>On a separate delivery test, starting an independent lookup early moved Que’s median from 177 to 172 ms. Rust moved from 394 to 354 ms with overlap and a browser predicate. All 72 runs passed.</p>
+      </article>
+      <article class="panel blurb">
+        <h3>Portal stress test</h3>
+        <p>Across 18 iframe scenarios, two worker counts and 12 rounds, Que passed 432/432 and Rust passed 407/432. Rust missed 24 scaled cross-site clicks and one nested-frame receipt.</p>
+        <p>A second run omitted the scaled case. Que passed 408/408 and Rust passed 405/408. All 12 four-worker pairs finished successfully, with median batch times of 363 ms and 754 ms. At one worker, nine pairs qualified, at 880 ms and 2,213 ms.</p>
+      </article>
+    </div>
+  </section>
+  <section class="section" id="audit">
+    <p class="sectionId">04 / Que audit</p>
+    <h2>What changed in the tested build</h2>
+    <p>The safety tests deliberately changed destinations, prices and available actions between steps. These checks compare Que behavior across versions or settings. They are separate from the Playwright Rust scores.</p>
+    <div class="panel audit">
+      <article><h3>Iframe recovery</h3><p>After a cross-site frame moved local and back, the previous build found the correct editor in <b>0 of 10</b> trials without an intervening listing. The new build discarded detached sessions and verified the correct editor in <b>10 of 10</b>.</p></article>
+      <article><h3>Navigation</h3><p>A competing navigation replaced a slow reload. The previous build sent the queued same-label click to the wrong document in <b>10 of 10</b> trials. The new build sent <b>zero</b>. A normal reload with queued input also pauses for review. An explicit open checks the destination before sending queued input.</p></article>
+      <article><h3>Changing fares</h3><p>Que held <b>20 of 20</b> selections after a price or refund rule changed. It allowed all 10 unchanged selections and stopped all 10 when an extra control appeared. Affected table rows are available with the dialog, before the next choice.</p></article>
+      <article><h3>Fresh results</h3><p>A regular wait accepted an old option inside the panel in 10 of 10 trials. A fresh wait returned the new choices in <b>40 of 40</b> trials across four scenarios. A pause reports the stopping step, confirmed input count and remaining work. The host still reviews unexpected controls.</p></article>
+      <article><h3>Local requests</h3><p>Median request time fell from <b>53.52 to 0.95 ms</b> with a persistent standard-input client. Each path performed 120 clicks with the same reports, token counts and grading. The one-shot mailbox starts a process and polls files. The persistent path avoids both costs. Duplicate and out-of-order requests stopped the session.</p></article>
+      <article><h3>Readiness and receipts</h3><p>Early opening requires a visible enabled target selected by the caller. A public receipt can be checked with a separate read of the same document and revision. The host must know the expected outcome. The decision runner retains explicit completion and independent grading.</p></article>
+      <article><h3>Regression checks</h3><p><b>195 automated checks passed</b> across 150 Python, 36 Node and 9 Rust tests. The separate Que-only replay passed 630 scored cases. Another 96 scripted replays and 16 unexpected-control checks passed. The two experimental changes for parallel sibling discovery and event-driven reload were left out.</p></article>
+    </div>
+  </section>
+  <section class="section" id="methods">
+    <p class="sectionId">05 / Reading the numbers</p>
+    <h2>How to interpret these results</h2>
+    <div class="panel">
+      <dl class="narrative">
+        <dt>Environment</dt><dd>Apple Silicon, macOS, Chromium headless shell 156.0.8078.4 with site isolation, Node 24.22.1, Playwright 1.64.1 and the <code>playwright-rs</code> 0.20.1 binding. Rust uses the Playwright Node driver. Que uses its native browser connection. The Que measurements cover a local development build. This report publishes findings only.</dd>
+        <dt>Trial design</dt><dd>Six local suites, 78 suite and case combinations, 630 scored pairs. Each pair shares a task and seed or round. Trial order rotates. MiniWoB++, Dynamic and Holdout use seeded initial-state checks and explicit rewards. WebGames requires visible evidence and a matching receipt. Portal trials require exactly one expected save event and no driver error. Three unscored diagonal-scroll trials per WebGames policy lacked a completion receipt and remain outside the score.</dd>
+        <dt>Policies</dt><dd>Targeted reads use prewritten locators, known frame paths and only the reads required by the solver. The WebGames direct solver reads final body text. Scoped snapshots cover 372 pairs across the first three suites. Full snapshots add WebGames for 450 pairs. They use the existing checkpoint schedule. Que uses its compact view and action changes. Comparisons across policies can involve different test mixes.</dd>
+        <dt>Latency</dt><dd>Per-trial time starts at navigation and includes scripted work through the suite’s final check. External WebGames scoring and the portal event drain happen afterward. Setup, process shutdown and tokenization are excluded. Timeouts stay in the all-attempts view. A median is the midpoint of sorted observations. p95 uses nearest rank. The summed times on the cover are totals across individual successful trials, separate from the worker batch times.</dd>
+        <dt>Agent observations</dt><dd>The decision study alternates which tool runs first, rotates tasks and excludes one warm-up. It includes a second full receipt check in time. Each solver verifies the same visible goal and makes the same number of inputs. Line changes use the shorter of a full Playwright snapshot and a lossless patch against the previous text. Every patch reconstructed the same text. That encoding was measured after timing.</dd>
+        <dt>Token accounting</dt><dd>Counts use <code>o200k_base</code> on observations. The decision study includes visible status markers and relevant alternatives. It excludes hidden checks, commands, transport framing, host-only state, model input caching, reasoning and generated output. The 2,091 main traces and 144 animation-control traces were independently recounted. No language model was called.</dd>
+        <dt>Limits</dt><dd>These deterministic browser tests measure the stated fixtures and observation policies on one machine. The 18 scaled-frame misses repeat one scenario. The scores cannot establish autonomous-agent accuracy, model cost, live-site performance or a universal speedup.</dd>
+      </dl>
+    </div>
+    <details class="panel"><summary>Build identifiers and data export</summary>
+      <dl class="narrative">
+        <dt>Que SHA-256</dt><dd><code>221270b08b552fbcd8134cf4c73b623f0834ab92d36e792787bcce7d1c974f1b</code></dd>
+        <dt>Rust adapter SHA-256</dt><dd><code>d1a469c0898df14333c57936a4a176d377238ea966883529e53515fe3d9e6a96</code></dd>
+        <dt>CSV</dt><dd>Export trials includes all 2,082 scored observation records in the six-suite comparison. It lists task, seed or round, observation policy, status, elapsed milliseconds, tokens and a short failure category. Each Que result is recorded once. Raw browser content is omitted.</dd>
+      </dl>
+    </details>
+  </section>
+  <footer><span>Que · Local benchmark · 26 December 2026 UTC</span><a href="#top">Back to top ↑</a></footer>
+</main>
+<script>
+'use strict'
+const dataset={"names":["MiniWoB++","Dynamic","Holdout","WebGames","Portal","Cross-site"],"cases":[[0,"click-button",[[17,[32.4841,134,0],[69.1377,8,0],[81.5888,78,0],[81.7961,78,0]],[42,[13.2363,132,0],[42.3747,8,0],[59.7846,74,0],[57.9197,74,0]],[93,[12.0134,157,0],[41.2573,8,0],[40.2691,100,0],[42.9518,100,0]],[101,[10.8595,146,0],[40.4243,8,0],[40.9146,90,0],[41.7521,90,0]],[218,[11.5162,141,0],[41.5535,8,0],[41.9135,83,0],[41.5077,83,0]],[333,[11.372,150,0],[41.6044,8,0],[42.814,96,0],[41.0058,96,0]],[467,[11.9235,148,0],[40.5548,8,0],[41.2661,88,0],[41.852,88,0]],[569,[10.5641,142,0],[42.6994,8,0],[39.9717,84,0],[40.149,84,0]],[680,[10.7781,133,0],[41.0256,8,0],[40.5861,73,0],[41.5407,73,0]],[771,[10.6535,140,0],[41.0697,8,0],[40.5213,88,0],[40.6387,88,0]],[888,[11.5937,146,0],[40.9004,8,0],[40.1572,89,0],[40.5675,89,0]],[979,[10.192,138,0],[41.17,8,0],[40.2238,80,0],[41.0707,80,0]]]],[0,"click-button-sequence",[[17,[29.1751,130,0],[96.3186,9,0],[93.6388,61,0],[109.3047,61,0]],[42,[13.206,130,0],[75.959,9,0],[90.8872,61,0],[90.8373,61,0]],[93,[10.7426,130,0],[73.9733,9,0],[74.6455,61,0],[74.4533,61,0]],[101,[11.5924,130,0],[73.5765,9,0],[73.8765,61,0],[74.1099,61,0]],[218,[26.4412,130,0],[1682.0446,9,2],[1670.7332,61,2],[1679.3315,61,2]],[333,[17.4492,130,0],[94.0305,9,0],[93.1532,61,0],[99.8891,61,0]],[467,[13.7067,130,0],[77.2704,9,0],[92.6228,61,0],[78.6661,61,0]],[569,[12.5266,130,0],[75.4301,9,0],[73.8135,61,0],[73.7828,61,0]],[680,[11.9664,130,0],[73.7978,9,0],[74.3016,61,0],[74.4112,61,0]],[771,[13.0331,130,0],[77.7394,9,0],[76.7087,61,0],[75.2915,61,0]],[888,[15.0941,130,0],[75.3908,9,0],[75.284,61,0],[76.8167,61,0]],[979,[13.1746,130,0],[78.8426,9,0],[76.1752,61,0],[94.0053,61,0]]]],[0,"focus-text-2",[[17,[25.6356,108,0],[37.138,9,0],[41.0638,59,0],[42.4738,59,0]],[42,[10.5783,108,0],[20.2715,9,0],[23.027,59,0],[25.6367,59,0]],[93,[9.6755,108,0],[20.7427,9,0],[19.5673,59,0],[20.5103,59,0]],[101,[9.754,108,0],[17.4327,9,0],[19.3202,59,0],[19.2694,59,0]],[218,[10.7487,108,0],[18.061,9,0],[19.1089,59,0],[20.2133,59,0]],[333,[10.2175,108,0],[17.5016,9,0],[19.0953,59,0],[21.0943,59,0]],[467,[11.5277,108,0],[17.211,9,0],[20.1302,59,0],[20.7175,59,0]],[569,[9.9872,108,0],[18.9638,9,0],[19.2832,59,0],[19.7972,59,0]],[680,[10.4635,108,0],[16.9693,9,0],[19.4524,59,0],[19.1454,59,0]],[771,[11.0136,108,0],[17.7541,9,0],[20.039,59,0],[21.5261,59,0]],[888,[10.1886,108,0],[18.1223,9,0],[20.5608,59,0],[20.0315,59,0]],[979,[10.1381,108,0],[17.0054,9,0],[21.0784,59,0],[21.121,59,0]]]],[0,"enter-text-2",[[17,[30.4728,147,0],[77.0844,19,0],[76.8167,78,0],[76.834,78,0]],[42,[12.9505,147,0],[57.867,18,0],[58.4596,76,0],[57.941,76,0]],[93,[11.0657,145,0],[40.9531,18,0],[41.8848,76,0],[57.7209,76,0]],[101,[11.688,148,0],[41.5601,18,0],[57.8545,76,0],[57.9552,76,0]],[218,[11.7331,151,0],[41.4024,19,0],[57.9665,78,0],[58.711,78,0]],[333,[11.8215,146,0],[40.2632,18,0],[56.8384,76,0],[57.6679,76,0]],[467,[12.4974,146,0],[44.084,19,0],[58.2547,78,0],[58.3155,78,0]],[569,[11.7963,146,0],[42.8734,18,0],[57.8721,76,0],[44.2633,76,0]],[680,[11.3598,148,0],[41.1122,18,0],[40.7175,76,0],[40.1316,76,0]],[771,[10.4179,145,0],[41.6885,17,0],[40.829,74,0],[42.3712,74,0]],[888,[11.2617,147,0],[41.6232,18,0],[41.2331,76,0],[41.8373,76,0]],[979,[11.8586,147,0],[40.4095,19,0],[40.1585,78,0],[41.0282,78,0]]]],[0,"enter-password",[[17,[33.1013,163,0],[95.1796,16,0],[94.3596,96,0],[92.6262,96,0]],[42,[14.213,163,0],[59.4258,15,0],[60.7773,94,0],[59.3213,94,0]],[93,[12.5562,164,0],[44.5312,16,0],[58.8352,96,0],[57.8208,96,0]],[101,[13.085,164,0],[40.8429,16,0],[57.2952,96,0],[57.5917,96,0]],[218,[12.9253,164,0],[41.2875,17,0],[57.5418,98,0],[58.0021,98,0]],[333,[11.7785,162,0],[39.8497,15,0],[57.6766,94,0],[42.964,94,0]],[467,[11.7843,162,0],[40.9632,14,0],[57.9382,92,0],[57.5083,92,0]],[569,[12.9459,164,0],[41.2944,16,0],[57.3466,96,0],[58.1302,96,0]],[680,[11.8364,163,0],[40.549,15,0],[57.687,94,0],[56.7877,94,0]],[771,[11.8652,163,0],[58.146,16,0],[57.9375,96,0],[57.7043,96,0]],[888,[11.9871,164,0],[40.4641,16,0],[58.8056,96,0],[57.5909,96,0]],[979,[12.2517,163,0],[43.3695,16,0],[56.168,96,0],[57.6073,96,0]]]],[0,"login-user",[[17,[29.9252,179,0],[93.3348,22,0],[112.3961,107,0],[93.1061,107,0]],[42,[13.8669,181,0],[58.2858,24,0],[59.5943,111,0],[58.8099,111,0]],[93,[12.4602,176,0],[58.0929,21,0],[56.9353,105,0],[56.878,105,0]],[101,[11.2866,179,0],[41.8936,22,0],[58.4932,107,0],[56.8429,107,0]],[218,[11.7481,179,0],[57.5773,22,0],[57.0198,107,0],[57.0596,107,0]],[333,[14.2712,178,0],[59.8854,21,0],[57.4615,105,0],[57.6878,105,0]],[467,[15.2252,176,0],[57.8005,21,0],[43.9015,105,0],[57.5052,105,0]],[569,[13.5182,176,0],[40.0024,21,0],[57.944,105,0],[56.5678,105,0]],[680,[12.9945,180,0],[40.9434,23,0],[59.0506,109,0],[57.9268,109,0]],[771,[12.1812,179,0],[40.093,22,0],[57.2715,107,0],[57.3122,107,0]],[888,[11.3454,180,0],[39.9497,23,0],[42.6887,109,0],[56.5921,109,0]],[979,[14.262,179,0],[41.988,22,0],[57.8482,107,0],[44.2855,107,0]]]],[0,"login-user-popup",[[17,[32.4534,286,0],[143.185,24,0],[142.6932,245,0],[143.1772,407,0]],[42,[17.9193,290,0],[77.2719,26,0],[91.8197,251,0],[92.8167,419,0]],[93,[15.9577,287,0],[90.4056,23,0],[90.9202,244,0],[90.6501,403,0]],[101,[13.9055,186,0],[57.1357,24,0],[57.5004,174,0],[57.6649,282,0]],[218,[15.8458,186,0],[57.1353,24,0],[57.0727,174,0],[57.8255,282,0]],[333,[13.6365,185,0],[58.4776,23,0],[57.5242,172,0],[57.3795,278,0]],[467,[15.7643,183,0],[57.5902,23,0],[60.711,171,0],[57.607,277,0]],[569,[15.643,183,0],[58.9113,23,0],[58.5723,171,0],[58.0452,277,0]],[680,[16.9954,295,0],[76.1498,25,0],[91.7471,253,0],[90.1418,418,0]],[771,[15.5811,186,0],[57.841,24,0],[57.6599,174,0],[57.7569,282,0]],[888,[14.1276,288,0],[73.6684,25,0],[90.9487,248,0],[90.5506,413,0]],[979,[14.3084,291,0],[90.9154,24,0],[90.1446,248,0],[92.0832,410,0]]]],[0,"click-option",[[17,[43.2982,174,0],[109.1006,8,0],[108.3187,120,0],[108.1437,120,0]],[42,[19.5581,159,0],[90.811,10,0],[91.5205,94,0],[92.5037,94,0]],[93,[17.6563,175,0],[75.0796,7,0],[91.3981,122,0],[90.397,122,0]],[101,[15.2867,164,0],[74.7281,7,0],[90.7152,105,0],[91.8505,105,0]],[218,[16.5655,190,0],[74.3764,9,0],[91.6842,144,0],[92.4859,144,0]],[333,[17.5777,163,0],[74.6317,9,0],[90.6248,98,0],[91.2494,98,0]],[467,[17.7704,146,0],[90.6205,7,0],[92.5806,77,0],[91.696,77,0]],[569,[15.787,187,0],[75.9564,7,0],[90.9781,142,0],[90.9563,142,0]],[680,[15.5869,169,0],[76.819,8,0],[90.9767,111,0],[92.6688,111,0]],[771,[15.1877,178,0],[93.4467,7,0],[97.0848,127,0],[93.1441,127,0]],[888,[15.9466,171,0],[90.128,10,0],[91.8093,110,0],[90.6535,110,0]],[979,[17.4969,188,0],[74.3261,8,0],[91.753,145,0],[91.4206,145,0]]]],[0,"click-checkboxes",[[17,[42.6468,207,0],[145.5146,13,0],[143.9966,136,0],[142.6617,136,0]],[42,[16.297,130,0],[59.1586,6,0],[59.4975,86,0],[57.857,86,0]],[93,[22.3448,264,0],[193.7928,22,0],[193.2665,153,0],[192.3131,153,0]],[101,[20.8395,217,0],[159.6378,15,0],[161.1973,124,0],[159.444,124,0]],[218,[23.5676,250,0],[159.6717,18,0],[162.3276,168,0],[161.7534,168,0]],[333,[14.3134,161,0],[73.881,9,0],[94.3683,94,0],[90.8765,94,0]],[467,[13.4651,149,0],[73.3249,8,0],[90.697,77,0],[90.4837,77,0]],[569,[16.707,266,0],[174.9867,20,0],[193.222,161,0],[195.8278,161,0]],[680,[20.6595,165,0],[94.8143,7,0],[96.7716,108,0],[95.3197,108,0]],[771,[20.1552,186,0],[94.7132,10,0],[96.3169,131,0],[93.5238,131,0]],[888,[16.6968,223,0],[159.7722,16,0],[161.1316,128,0],[159.5395,128,0]],[979,[25.8608,292,0],[225.3805,24,0],[224.5473,168,0],[226.0875,168,0]]]],[0,"choose-list",[[17,[31.492,120,0],[64.2337,9,0],[82.5215,91,0],[81.7198,91,0]],[42,[14.0286,132,0],[57.3834,11,0],[57.9029,126,0],[57.1387,126,0]],[93,[11.0579,134,0],[40.2213,12,0],[57.6671,105,0],[57.5548,105,0]],[101,[11.9572,129,0],[41.2331,9,0],[58.4817,111,0],[41.3651,111,0]],[218,[11.6191,131,0],[40.93,9,0],[41.9307,86,0],[40.803,86,0]],[333,[12.5849,133,0],[40.9369,11,0],[40.9278,103,0],[58.1248,103,0]],[467,[13.7094,135,0],[42.715,12,0],[56.5109,131,0],[57.4668,131,0]],[569,[10.9127,134,0],[40.4694,11,0],[43.6629,126,0],[40.7656,126,0]],[680,[11.9227,132,0],[40.3585,11,0],[56.5539,126,0],[57.7384,126,0]],[771,[10.8231,130,0],[40.4654,10,0],[59.8122,130,0],[56.4332,130,0]],[888,[12.4333,130,0],[40.4609,10,0],[40.1197,93,0],[40.3928,93,0]],[979,[10.77,121,0],[40.1962,10,0],[58.7439,130,0],[56.4775,130,0]]]],[0,"click-dialog-2",[[17,[48.4017,145,0],[94.0888,11,0],[94.4189,85,0],[94.3942,85,0]],[42,[24.0505,147,0],[52.279,11,0],[59.4566,83,0],[60.939,83,0]],[93,[16.9565,167,0],[57.9613,11,0],[57.6386,89,0],[57.6185,89,0]],[101,[18.187,150,0],[57.8607,11,0],[57.8432,86,0],[57.784,86,0]],[218,[16.8325,165,0],[57.9839,11,0],[56.8393,87,0],[58.145,87,0]],[333,[16.2539,150,0],[58.6462,11,0],[58.1379,86,0],[58.8196,86,0]],[467,[16.6107,148,0],[57.9073,11,0],[57.893,84,0],[58.8586,84,0]],[569,[15.9154,167,0],[59.0576,11,0],[58.0037,89,0],[58.2419,89,0]],[680,[16.4698,164,0],[58.3952,11,0],[58.1585,86,0],[58.0175,86,0]],[771,[16.9387,167,0],[59.0552,11,0],[58.3837,89,0],[58.2433,89,0]],[888,[16.5994,166,0],[58.4167,11,0],[58.7703,88,0],[57.8479,88,0]],[979,[16.6021,151,0],[58.1988,11,0],[58.8104,87,0],[58.4136,87,0]]]],[0,"simple-arithmetic",[[17,[30.5368,145,0],[77.1453,22,0],[76.6762,85,0],[77.7407,85,0]],[42,[12.9066,145,0],[57.144,22,0],[58.7608,85,0],[58.1591,85,0]],[93,[11.08,145,0],[40.3601,22,0],[58.1499,85,0],[57.4535,85,0]],[101,[10.9266,145,0],[43.2089,22,0],[40.8234,85,0],[57.4615,85,0]],[218,[11.0037,145,0],[41.1712,22,0],[59.8597,85,0],[57.3104,85,0]],[333,[10.8482,145,0],[43.1135,22,0],[40.7325,85,0],[41.1264,85,0]],[467,[12.8973,145,0],[40.0281,22,0],[56.7908,85,0],[40.4608,85,0]],[569,[11.672,145,0],[39.5662,22,0],[40.8356,85,0],[40.1125,85,0]],[680,[12.1526,145,0],[42.2128,22,0],[56.6841,85,0],[57.3411,85,0]],[771,[10.6833,145,0],[40.6979,22,0],[40.4673,85,0],[57.4151,85,0]],[888,[11.2048,145,0],[40.8798,22,0],[40.1372,85,0],[57.0489,85,0]],[979,[10.487,145,0],[39.6272,22,0],[40.43,85,0],[40.3235,85,0]]]],[0,"read-table",[[17,[30.025,244,0],[77.5974,14,0],[77.1733,184,0],[76.9987,184,0]],[42,[14.03,247,0],[58.1437,16,0],[65.3927,183,0],[59.4678,183,0]],[93,[11.888,249,0],[57.0969,16,0],[57.2402,185,0],[57.6508,185,0]],[101,[13.9566,246,0],[43.0727,16,0],[57.2262,182,0],[59.8372,182,0]],[218,[12.7627,243,0],[40.7429,14,0],[57.5176,175,0],[57.7449,175,0]],[333,[11.5911,248,0],[40.451,17,0],[58.7961,185,0],[58.2037,185,0]],[467,[11.8154,246,0],[42.4241,16,0],[58.0848,181,0],[57.6718,181,0]],[569,[12.973,248,0],[59.1405,17,0],[58.2944,184,0],[58.4237,184,0]],[680,[12.0791,246,0],[41.6893,16,0],[58.5076,183,0],[57.891,183,0]],[771,[12.2157,243,0],[41.0013,14,0],[57.6454,177,0],[58.6757,177,0]],[888,[12.3716,246,0],[41.5144,16,0],[57.4117,181,0],[57.5031,181,0]],[979,[11.5052,250,0],[41.1883,17,0],[57.3655,185,0],[56.8723,185,0]]]],[0,"choose-date-easy",[[17,[496.0913,159,0],[568.733,15,0],[561.3083,851,0],[563.4277,918,0]],[42,[454.7211,159,0],[497.2977,15,0],[498.8422,851,0],[500.7089,918,0]],[93,[442.5973,159,0],[499.4891,15,0],[496.9584,851,0],[495.3668,918,0]],[101,[453.0318,159,0],[497.079,15,0],[498.9584,851,0],[498.1729,918,0]],[218,[450.1481,159,0],[499.1348,15,0],[494.597,851,0],[493.0801,918,0]],[333,[450.112,159,0],[495.7643,15,0],[496.584,851,0],[498.8146,918,0]],[467,[459.0736,159,0],[497.0384,15,0],[495.593,851,0],[495.0478,918,0]],[569,[442.27,159,0],[497.253,15,0],[498.7303,851,0],[498.9973,918,0]],[680,[449.0911,159,0],[495.5497,15,0],[496.4902,851,0],[497.1758,918,0]],[771,[447.5108,159,0],[501.8644,15,0],[499.693,851,0],[496.3859,918,0]],[888,[459.4751,159,0],[495.3047,15,0],[499.1613,851,0],[503.1398,918,0]],[979,[445.3193,159,0],[499.658,15,0],[501.9961,851,0],[501.0369,918,0]]]],[0,"click-tab-2-hard",[[17,[47.1076,401,0],[115.8814,18,0],[133.5582,270,0],[133.7641,438,0]],[42,[20.266,373,0],[91.1687,16,0],[91.8043,204,0],[91.044,304,0]],[93,[19.5848,485,0],[90.9689,16,0],[90.3855,271,0],[91.7325,437,0]],[101,[21.045,570,0],[125.5074,17,0],[125.513,293,0],[128.3327,583,0]],[218,[27.7352,1069,0],[225.0595,20,0],[224.6898,460,0],[225.6394,1400,0]],[333,[14.9211,230,0],[60.1226,15,0],[58.114,177,0],[58.4895,177,0]],[467,[20.7097,434,0],[92.1018,16,0],[91.6098,194,0],[91.9605,294,0]],[569,[19.0601,468,0],[94.4265,17,0],[91.4292,295,0],[92.0133,484,0]],[680,[26.9911,740,0],[158.9024,18,0],[160.2998,360,0],[158.5007,795,0]],[771,[34.2744,790,0],[161.34,20,0],[158.3185,358,0],[157.8763,862,0]],[888,[21.0599,760,0],[158.6385,18,0],[157.5221,328,0],[158.0855,760,0]],[979,[23.3466,790,0],[156.8703,18,0],[157.9253,384,0],[157.8968,948,0]]]],[0,"search-engine",[[17,[47.0111,340,0],[114.9223,24,0],[118.769,255,0],[137.4174,312,0]],[42,[21.1329,574,0],[126.0796,25,0],[125.1273,345,0],[126.4237,562,0]],[93,[15.7933,339,0],[74.726,25,0],[90.6517,258,0],[91.158,316,0]],[101,[14.9187,348,0],[73.7123,25,0],[76.1859,262,0],[91.4402,320,0]],[218,[16.845,573,0],[108.2728,25,0],[124.338,346,0],[123.4815,563,0]],[333,[17.2897,553,0],[107.1786,25,0],[124.1889,343,0],[124.0202,543,0]],[467,[20.3017,570,0],[125.039,26,0],[125.6283,343,0],[124.84,562,0]],[569,[15.7362,554,0],[106.9614,25,0],[124.4096,344,0],[124.3504,544,0]],[680,[16.6718,560,0],[108.3253,25,0],[124.1748,351,0],[124.7378,551,0]],[771,[20.3524,570,0],[109.3954,25,0],[125.4118,345,0],[129.2054,562,0]],[888,[25.2711,550,0],[128.3585,25,0],[126.254,341,0],[125.1981,541,0]],[979,[20.5663,570,0],[125.2265,25,0],[125.2405,345,0],[125.1621,562,0]]]],[1,"ledger",[[17,[33.3476,102,0],[78.6114,13,0],[93.1902,7045,0],[93.7666,7045,0]],[42,[26.6988,109,0],[61.5899,13,0],[75.6872,7045,0],[76.8912,7045,0]],[93,[19.3821,117,0],[59.8556,13,0],[75.3936,7045,0],[75.2083,7045,0]],[101,[20.1918,117,0],[58.6836,13,0],[74.957,7045,0],[76.115,7045,0]],[218,[19.9315,117,0],[60.6841,13,0],[76.1068,7045,0],[75.8128,7045,0]],[333,[19.8031,117,0],[60.0623,13,0],[75.3737,7045,0],[78.066,7045,0]],[467,[21.3679,117,0],[59.6503,13,0],[75.9696,7045,0],[75.1485,7045,0]],[569,[21.0895,117,0],[58.5539,13,0],[75.8539,7045,0],[79.3182,7045,0]],[680,[21.4663,117,0],[73.4444,13,0],[80.6181,7045,0],[76.798,7045,0]],[771,[20.3297,117,0],[61.7043,13,0],[76.0414,7045,0],[76.2187,7045,0]],[888,[20.979,117,0],[58.6034,13,0],[75.8948,7045,0],[75.1721,7045,0]],[979,[19.9615,117,0],[61.3515,13,0],[75.2923,7045,0],[75.6548,7045,0]]]],[1,"approval-blades",[[17,[245.7107,193,0],[458.7365,20,0],[442.2385,96,0],[458.084,181,0]],[42,[113.7422,193,0],[311.196,20,0],[326.6701,96,0],[308.4278,181,0]],[93,[181.3202,193,0],[307.8428,20,0],[306.9582,96,0],[308.5259,181,0]],[101,[237.4915,193,0],[408.0392,20,0],[406.1595,96,0],[407.3843,181,0]],[218,[155.7655,193,0],[307.2288,20,0],[307.2093,96,0],[306.3829,181,0]],[333,[179.4642,193,0],[308.1625,20,0],[308.4182,96,0],[307.3058,181,0]],[467,[240.713,193,0],[446.8258,20,0],[425.3902,96,0],[409.2417,181,0]],[569,[229.5986,193,0],[426.22,20,0],[407.5417,96,0],[406.414,181,0]],[680,[154.2002,193,0],[305.7895,20,0],[306.7861,96,0],[307.2627,181,0]],[771,[177.8471,193,0],[306.9778,20,0],[306.2538,96,0],[308.3256,181,0]],[888,[103.6909,193,0],[306.3798,20,0],[305.8206,96,0],[306.931,181,0]],[979,[146.0207,193,0],[308.0469,20,0],[343.5517,96,0],[345.3633,181,0]]]],[1,"approval-wrapped",[[17,[252.8604,197,0],[446.2453,20,0],[461.5457,96,0],[442.5201,181,0]],[42,[113.3967,197,0],[329.6201,20,0],[311.8161,96,0],[315.5964,181,0]],[93,[193.8085,197,0],[315.1706,20,0],[317.2015,96,0],[315.5408,181,0]],[101,[245.5186,197,0],[447.6998,20,0],[446.2664,96,0],[444.1109,181,0]],[218,[160.2112,197,0],[326.4841,20,0],[345.3818,96,0],[346.0057,181,0]],[333,[202.5432,197,0],[364.4842,20,0],[362.731,96,0],[363.4805,181,0]],[467,[250.1262,197,0],[444.6733,20,0],[447.274,96,0],[445.44,181,0]],[569,[248.3841,197,0],[447.8254,20,0],[450.3164,96,0],[445.6804,181,0]],[680,[171.2142,197,0],[348.3237,20,0],[326.6398,96,0],[347.4409,181,0]],[771,[183.7172,197,0],[308.394,20,0],[362.2895,96,0],[332.5979,181,0]],[888,[105.144,197,0],[308.7582,20,0],[306.9235,96,0],[306.701,181,0]],[979,[131.3492,197,0],[309.304,20,0],[307.8496,96,0],[307.2836,181,0]]]],[1,"enabled-later",[[17,[238.756,68,0],[378.9024,11,0],[380.7816,48,0],[376.2285,62,0]],[42,[105.6019,68,0],[241.5968,11,0],[262.3796,48,0],[240.8573,62,0]],[93,[177.8545,68,0],[241.3528,11,0],[298.3899,48,0],[260.3918,62,0]],[101,[230.711,68,0],[360.4119,11,0],[341.836,48,0],[359.6377,62,0]],[218,[156.817,68,0],[243.8058,11,0],[246.1061,48,0],[259.9924,62,0]],[333,[179.3329,68,0],[241.9631,11,0],[240.8997,48,0],[241.2767,62,0]],[467,[229.0118,68,0],[342.3224,11,0],[358.7855,48,0],[359.7979,62,0]],[569,[226.1088,68,0],[339.0708,11,0],[339.7049,48,0],[340.3628,62,0]],[680,[155.7855,68,0],[243.692,11,0],[243.8583,48,0],[242.8613,62,0]],[771,[182.5509,68,0],[239.9861,11,0],[239.4973,48,0],[242.1098,62,0]],[888,[104.891,68,0],[242.6263,11,0],[258.9477,48,0],[241.6464,62,0]],[979,[128.7725,68,0],[241.2028,11,0],[241.5821,48,0],[259.46,62,0]]]],[1,"covered-button",[[17,[247.0508,54,0],[392.7905,6,0],[395.2105,35,0],[394.9682,48,0]],[42,[111.5121,54,0],[140.5753,6,0],[158.1124,35,0],[159.0696,48,0]],[93,[179.1095,54,0],[273.1223,6,0],[273.1135,35,0],[273.1635,48,0]],[101,[228.7951,54,0],[257.4035,6,0],[256.4425,35,0],[256.5505,48,0]],[218,[150.4538,54,0],[256.907,6,0],[257.1477,35,0],[255.8417,48,0]],[333,[179.834,54,0],[272.6107,6,0],[273.4748,35,0],[273.2084,48,0]],[467,[230.0223,54,0],[255.9131,6,0],[257.2166,35,0],[257.5898,48,0]],[569,[229.7268,54,0],[256.4964,6,0],[256.3173,35,0],[255.6682,48,0]],[680,[149.7549,54,0],[256.4495,6,0],[256.354,35,0],[256.6801,48,0]],[771,[178.1461,54,0],[272.1299,6,0],[274.2604,35,0],[272.8763,48,0]],[888,[99.6836,54,0],[139.206,6,0],[141.1563,35,0],[139.3687,48,0]],[979,[126.5295,54,0],[256.5727,6,0],[257.7024,35,0],[256.3105,48,0]]]],[1,"guided-cover",[[17,[237.1,55,0],[376.8563,6,0],[378.125,35,0],[374.4363,44,0]],[42,[100.3243,55,0],[222.395,6,0],[239.6164,35,0],[224.2034,44,0]],[93,[175.0671,55,0],[239.9255,6,0],[239.9371,35,0],[239.442,44,0]],[101,[224.8997,55,0],[321.9808,6,0],[339.444,35,0],[339.586,44,0]],[218,[150.4261,55,0],[240.0326,6,0],[239.4072,35,0],[239.2934,44,0]],[333,[175.0714,55,0],[239.1572,6,0],[238.317,35,0],[240.8317,44,0]],[467,[224.8678,55,0],[322.1206,6,0],[341.4739,35,0],[382.0633,44,0]],[569,[232.5338,55,0],[366.5135,6,0],[367.8958,35,0],[382.8759,44,0]],[680,[162.4476,55,0],[265.837,6,0],[259.9705,35,0],[244.7328,44,0]],[771,[176.2616,55,0],[243.1825,6,0],[258.9681,35,0],[259.5433,44,0]],[888,[100.2662,55,0],[246.2289,6,0],[265.571,35,0],[264.4319,44,0]],[979,[141.723,55,0],[266.4174,6,0],[265.3853,35,0],[266.2542,44,0]]]],[1,"moving-button",[[17,[274.3046,51,0],[115.4041,11,1],[101.2502,45,1],[95.8998,59,1]],[42,[168.7994,51,0],[301.2837,11,0],[303.8054,45,0],[310.1978,59,0]],[93,[227.5063,51,0],[305.8004,11,0],[303.0819,45,0],[311.6774,59,0]],[101,[274.9027,51,0],[291.6722,11,0],[358.9016,45,0],[309.3932,59,0]],[218,[207.2933,51,0],[296.9151,11,0],[312.2615,45,0],[291.5701,59,0]],[333,[227.0806,51,0],[279.0068,11,0],[279.9165,45,0],[296.3525,59,0]],[467,[265.6394,51,0],[292.2352,11,0],[297.5289,45,0],[320.1623,59,0]],[569,[282.7828,51,0],[292.7175,11,0],[317.7676,45,0],[319.2326,59,0]],[680,[207.9777,51,0],[293.0301,11,0],[308.6991,45,0],[292.6352,59,0]],[771,[225.0128,51,0],[297.6475,11,0],[279.5804,45,0],[274.6277,59,0]],[888,[168.9024,51,0],[275.4851,11,0],[274.4882,45,0],[274.3774,59,0]],[979,[184.8163,51,0],[274.0403,11,0],[273.4617,45,0],[274.5195,59,0]]]],[1,"shadow-settings",[[17,[25.1725,74,0],[127.5932,8,0],[126.7023,39,0],[127.8856,50,0]],[42,[10.3771,74,0],[106.7452,8,0],[106.9165,39,0],[107.2416,50,0]],[93,[12.8351,74,0],[109.911,8,0],[106.6332,39,0],[106.204,50,0]],[101,[10.6649,74,0],[105.8455,8,0],[108.0383,39,0],[108.2322,50,0]],[218,[9.9528,74,0],[106.4083,8,0],[108.4581,39,0],[109.0799,50,0]],[333,[12.8999,74,0],[109.0845,8,0],[106.2121,39,0],[109.2203,50,0]],[467,[10.2371,74,0],[107.2757,8,0],[107.0428,39,0],[106.149,50,0]],[569,[10.5105,74,0],[107.21,8,0],[106.5806,39,0],[106.5015,50,0]],[680,[10.66,74,0],[108.7842,8,0],[107.8521,39,0],[106.0749,50,0]],[771,[11.6557,74,0],[106.4383,8,0],[106.6275,39,0],[106.641,50,0]],[888,[9.9804,74,0],[106.8336,8,0],[106.5983,39,0],[106.2162,50,0]],[979,[10.2962,74,0],[106.4073,8,0],[107.5141,39,0],[106.4039,50,0]]]],[1,"embedded-check",[[17,[42.1712,105,0],[90.6375,12,0],[90.1852,39,0],[90.5659,39,0]],[42,[21.8808,113,0],[72.673,12,0],[75.3538,39,0],[76.0354,39,0]],[93,[21.8189,113,0],[72.0454,12,0],[72.7044,39,0],[72.6182,39,0]],[101,[21.5908,113,0],[71.761,12,0],[74.3488,39,0],[72.3192,39,0]],[218,[21.8114,113,0],[72.569,12,0],[91.4858,39,0],[72.3423,39,0]],[333,[21.2006,113,0],[71.9685,12,0],[72.4421,39,0],[72.0462,39,0]],[467,[21.5532,113,0],[72.2701,12,0],[73.136,39,0],[72.532,39,0]],[569,[22.2265,113,0],[72.7901,12,0],[72.9775,39,0],[72.7857,39,0]],[680,[22.206,113,0],[71.5176,12,0],[71.7774,39,0],[73.0795,39,0]],[771,[23.8637,113,0],[73.4116,12,0],[73.245,39,0],[74.5962,39,0]],[888,[24.7874,113,0],[74.4512,12,0],[76.4036,39,0],[74.1763,39,0]],[979,[23.637,113,0],[76.0265,12,0],[91.7443,39,0],[92.1798,39,0]]]],[2,"approval-blades",[[1200,[186.4365,193,0],[328.6022,20,0],[361.1883,96,0],[392.736,181,0]],[1201,[132.2022,193,0],[307.9138,20,0],[308.203,96,0],[308.3393,181,0]],[1202,[158.4397,193,0],[307.8007,20,0],[323.8514,96,0],[306.6664,181,0]],[1203,[182.2875,193,0],[308.6922,20,0],[308.4483,96,0],[307.8204,181,0]],[1204,[206.6142,193,0],[408.3117,20,0],[408.6575,96,0],[408.1967,181,0]],[1205,[236.1899,193,0],[408.9231,20,0],[407.7288,96,0],[408.3567,181,0]],[1206,[108.3308,193,0],[307.5075,20,0],[307.2143,96,0],[307.6447,181,0]],[1207,[134.2469,193,0],[308.2415,20,0],[307.6118,96,0],[306.7417,181,0]],[1208,[157.9075,193,0],[309.7823,20,0],[324.618,96,0],[307.719,181,0]],[1209,[181.7555,193,0],[307.7636,20,0],[311.5759,96,0],[307.9931,181,0]],[1210,[209.2541,193,0],[407.9081,20,0],[423.8548,96,0],[407.8493,181,0]],[1211,[230.5606,193,0],[407.4237,20,0],[407.1727,96,0],[407.5797,181,0]],[1212,[105.7491,193,0],[306.8286,20,0],[307.5519,96,0],[307.0972,181,0]],[1213,[130.9308,193,0],[306.5048,20,0],[307.414,96,0],[307.1488,181,0]],[1214,[157.774,193,0],[307.1771,20,0],[307.1689,96,0],[306.4682,181,0]],[1215,[179.2669,193,0],[306.576,20,0],[306.2254,96,0],[308.0613,181,0]],[1216,[206.1395,193,0],[406.8657,20,0],[406.5349,96,0],[406.9526,181,0]],[1217,[229.3632,193,0],[406.0817,20,0],[407.2768,96,0],[406.6273,181,0]],[1218,[103.1782,193,0],[306.0163,20,0],[305.8597,96,0],[306.6652,181,0]],[1219,[129.8601,193,0],[305.9221,20,0],[307.138,96,0],[307.1938,181,0]],[1220,[155.0622,193,0],[306.652,20,0],[307.0995,96,0],[307.3682,181,0]],[1221,[180.9335,193,0],[306.6186,20,0],[308.8186,96,0],[340.4222,181,0]],[1222,[204.1065,193,0],[406.3693,20,0],[406.6622,96,0],[407.9273,181,0]],[1223,[230.3071,193,0],[406.4989,20,0],[407.149,96,0],[406.7346,181,0]]]],[2,"covered-button",[[1200,[112.6842,54,0],[159.5264,6,0],[161.6215,35,0],[161.8841,48,0]],[1201,[127.7708,54,0],[257.4322,6,0],[257.0535,35,0],[256.9097,48,0]],[1202,[149.4927,54,0],[255.8771,6,0],[256.1923,35,0],[256.7674,48,0]],[1203,[178.0071,54,0],[274.7164,6,0],[273.2102,35,0],[272.8691,48,0]],[1204,[199.6294,54,0],[257.1841,6,0],[256.0318,35,0],[256.9145,48,0]],[1205,[229.6017,54,0],[256.0936,6,0],[256.3069,35,0],[258.1017,48,0]],[1206,[102.0702,54,0],[140.1992,6,0],[139.6743,35,0],[140.1729,48,0]],[1207,[131.5263,54,0],[256.3759,6,0],[257.2057,35,0],[257.167,48,0]],[1208,[151.2311,54,0],[257.2127,6,0],[275.5192,35,0],[258.3798,48,0]],[1209,[179.1457,54,0],[273.5815,6,0],[274.9566,35,0],[273.3163,48,0]],[1210,[200.2333,54,0],[256.871,6,0],[256.5208,35,0],[257.1937,48,0]],[1211,[232.2563,54,0],[256.7719,6,0],[258.1212,35,0],[256.4774,48,0]],[1212,[102.6214,54,0],[143.2973,6,0],[139.8909,35,0],[140.3298,48,0]],[1213,[126.696,54,0],[256.6814,6,0],[256.8283,35,0],[256.139,48,0]],[1214,[151.0804,54,0],[256.8717,6,0],[260.3712,35,0],[260.8466,48,0]],[1215,[180.4811,54,0],[273.4659,6,0],[276.1672,35,0],[274.4772,48,0]],[1216,[200.0454,54,0],[257.3811,6,0],[257.8984,35,0],[257.2269,48,0]],[1217,[230.1929,54,0],[256.8427,6,0],[256.9866,35,0],[256.552,48,0]],[1218,[107.6295,54,0],[140.4146,6,0],[139.9564,35,0],[139.435,48,0]],[1219,[127.4598,54,0],[258.9291,6,0],[256.2369,35,0],[257.3353,48,0]],[1220,[151.4776,54,0],[258.3985,6,0],[258.283,35,0],[257.6077,48,0]],[1221,[180.6922,54,0],[273.0755,6,0],[273.07,35,0],[273.0905,48,0]],[1222,[199.924,54,0],[256.464,6,0],[256.1725,35,0],[256.2288,48,0]],[1223,[231.6098,54,0],[256.026,6,0],[256.123,35,0],[256.1582,48,0]]]],[2,"moving-button",[[1200,[165.1099,51,0],[98.9109,11,1],[208.7787,45,0],[215.5556,59,0]],[1201,[186.4117,51,0],[274.4223,11,0],[274.1638,45,0],[274.0076,59,0]],[1202,[204.1154,51,0],[290.1832,11,0],[290.4383,45,0],[290.7581,59,0]],[1203,[237.3498,51,0],[273.139,11,0],[273.3878,45,0],[273.1526,59,0]],[1204,[254.9977,51,0],[290.2707,11,0],[290.4261,45,0],[290.3655,59,0]],[1205,[273.2054,51,0],[294.8866,11,0],[300.4481,45,0],[321.0081,59,0]],[1206,[171.2387,51,0],[297.4357,11,0],[297.0506,45,0],[293.0722,59,0]],[1207,[176.2854,51,0],[299.0208,11,0],[276.9458,45,0],[293.6275,59,0]],[1208,[214.0726,51,0],[291.1285,11,0],[294.9177,45,0],[312.3873,59,0]],[1209,[226.4582,51,0],[294.6931,11,0],[294.6005,45,0],[277.4919,59,0]],[1210,[259.3224,51,0],[294.2832,11,0],[310.2534,45,0],[292.8932,59,0]],[1211,[274.4592,51,0],[292.8,11,0],[292.2631,45,0],[296.3569,59,0]],[1212,[175.603,51,0],[277.7864,11,0],[277.4862,45,0],[275.9031,59,0]],[1213,[170.0465,51,0],[278.6647,11,0],[296.6636,45,0],[293.6396,59,0]],[1214,[211.1232,51,0],[295.1661,11,0],[311.0661,45,0],[295.4185,59,0]],[1215,[225.0299,51,0],[274.5602,11,0],[281.2257,45,0],[295.4002,59,0]],[1216,[266.7648,51,0],[300.5279,11,0],[315.4002,45,0],[292.0606,59,0]],[1217,[291.7426,51,0],[312.8138,11,0],[312.3215,45,0],[318.5012,59,0]],[1218,[159.9735,51,0],[301.1504,11,0],[296.4391,45,0],[294.7096,59,0]],[1219,[181.4808,51,0],[278.2158,11,0],[294.9703,45,0],[297.1551,59,0]],[1220,[213.4588,51,0],[314.5103,11,0],[313.542,45,0],[312.4093,59,0]],[1221,[224.9956,51,0],[273.8265,11,0],[274.2959,45,0],[279.9938,59,0]],[1222,[267.525,51,0],[314.5074,11,0],[315.4127,45,0],[317.9943,59,0]],[1223,[268.4059,51,0],[296.8253,11,0],[318.3257,45,0],[313.056,59,0]]]],[3,"date",[[0,[30.1318,118,0],[63.7282,27,0],null,[80.7822,235,0]],[1,[16.8782,118,0],[58.4121,27,0],null,[60.2159,235,0]],[2,[16.9786,118,0],[41.7199,27,0],null,[59.8401,235,0]]]],[3,"dateeasy",[[0,[15.3546,129,0],[58.4373,32,0],null,[59.4093,260,0]],[1,[16.238,129,0],[58.5844,32,0],null,[59.5565,260,0]],[2,[17.0601,129,0],[58.7526,32,0],null,[59.2687,260,0]]]],[3,"datehard",[[0,[17.6349,135,0],[58.3491,36,0],null,[59.8138,219,0]],[1,[15.9143,135,0],[41.0148,36,0],null,[59.0593,219,0]],[2,[15.5831,135,0],[59.0147,36,0],null,[59.5303,219,0]]]],[3,"click-cubed",[[0,[26.067,145,0],[120.4619,28,0],null,[117.4268,148,0]],[1,[18.0775,145,0],[107.8957,28,0],null,[126.011,148,0]],[2,[18.7982,145,0],[108.0775,28,0],null,[113.5425,148,0]]]],[3,"click-cubed-easy",[[0,[23.8126,148,0],[111.4496,31,0],null,[128.9664,157,0]],[1,[20.7717,148,0],[109.0394,31,0],null,[113.08,157,0]],[2,[22.6118,148,0],[111.7566,31,0],null,[129.4855,157,0]]]],[3,"click-cubed-hard",[[0,[24.1305,148,0],[112.6208,31,0],null,[127.0387,157,0]],[1,[25.592,148,0],[109.8031,31,0],null,[147.1518,157,0]],[2,[17.2298,148,0],[109.1868,31,0],null,[126.8247,157,0]]]],[3,"text-mirror",[[0,[19.4913,609,0],[61.7678,280,0],null,[62.152,920,0]],[1,[17.1832,609,0],[59.6981,280,0],null,[59.6091,920,0]],[2,[16.6415,609,0],[57.505,280,0],null,[60.4594,920,0]]]],[3,"text-mirror-easy",[[0,[16.8798,200,0],[58.5704,81,0],null,[60.6805,317,0]],[1,[16.86,200,0],[58.2745,81,0],null,[59.5117,317,0]],[2,[16.7033,200,0],[59.0116,81,0],null,[59.292,317,0]]]],[3,"text-mirror-hard",[[0,[17.8388,781,0],[59.036,378,0],null,[59.8825,1162,0]],[1,[18.4183,781,0],[59.3053,378,0],null,[59.147,1162,0]],[2,[21.4142,781,0],[59.0283,378,0],null,[59.451,1162,0]]]],[3,"key-combo",[[0,[102.7208,72,0],[107.1807,54,0],null,[111.9512,112,0]],[1,[102.1447,72,0],[107.614,54,0],null,[113.479,112,0]],[2,[100.4317,72,0],[111.7468,54,0],null,[115.2366,112,0]]]],[3,"key-combo-easy",[[0,[98.9953,73,0],[108.0979,55,0],null,[109.7087,113,0]],[1,[99.8926,73,0],[111.9573,55,0],null,[111.961,113,0]],[2,[98.4982,73,0],[107.6575,55,0],null,[109.8155,113,0]]]],[3,"key-combo-hard",[[0,[101.2037,77,0],[108.8276,63,0],null,[112.2078,125,0]],[1,[99.2376,77,0],[107.8123,63,0],null,[112.5404,125,0]],[2,[100.4309,77,0],[122.5985,63,0],null,[111.915,125,0]]]],[3,"scroll-vertical",[[0,[148.668,182,0],[134.6885,478,0],null,[143.5443,972,0]],[1,[144.8519,182,0],[138.0704,478,0],null,[141.36,972,0]],[2,[146.0245,182,0],[135.9821,478,0],null,[142.6497,972,0]]]],[3,"scroll-vertical-easy",[[0,[146.4305,186,0],[135.2744,212,0],null,[142.6478,438,0]],[1,[145.5358,186,0],[131.7306,212,0],null,[138.201,438,0]],[2,[141.2763,186,0],[130.4522,212,0],null,[138.104,438,0]]]],[3,"scroll-vertical-hard",[[0,[143.2797,197,0],[129.0968,943,0],null,[139.5587,1895,0]],[1,[151.0515,197,0],[134.0009,943,0],null,[143.9471,1895,0]],[2,[147.0268,197,0],[137.8209,943,0],null,[143.3565,1895,0]]]],[3,"scroll-horizontal",[[0,[136.6677,174,0],[131.3273,479,0],null,[139.675,973,0]],[1,[136.8942,174,0],[135.5706,479,0],null,[139.6514,973,0]],[2,[139.3927,174,0],[142.0925,479,0],null,[143.6617,973,0]]]],[3,"scroll-horizontal-easy",[[0,[141.405,172,0],[139.038,117,0],null,[143.3165,253,0]],[1,[142.3934,172,0],[137.1505,117,0],null,[144.449,253,0]],[2,[139.1646,172,0],[140.4342,117,0],null,[146.3945,253,0]]]],[3,"scroll-horizontal-hard",[[0,[141.7947,173,0],[137.2577,928,0],null,[144.8426,1874,0]],[1,[144.2556,173,0],[138.1806,928,0],null,[146.0657,1874,0]],[2,[142.0744,173,0],[138.6875,928,0],null,[148.4927,1874,0]]]],[3,"scroll-diagonal-easy",[[0,[144.176,432,0],[135.2346,221,0],null,[144.6773,814,0]],[1,[146.5438,432,0],[135.6873,221,0],null,[143.109,814,0]],[2,[143.8307,432,0],[135.9955,221,0],null,[141.4502,814,0]]]],[3,"scroll-diagonal-hard",[[0,[240.6707,574,0],[138.4739,20021,0],null,[320.5013,75064,0]],[1,[241.2135,634,0],[141.6472,20021,0],null,[322.6453,75064,0]],[2,[240.9553,680,0],[155.305,20021,0],null,[300.2091,75064,0]]]],[3,"iframe-nest",[[0,[129.3838,198,0],[240.524,10,0],null,[274.1332,35,0]],[1,[125.7852,168,0],[256.4033,10,0],null,[256.2679,35,0]],[2,[141.4074,168,0],[258.1437,10,0],null,[258.3143,35,0]]]],[3,"iframe-nest-easy",[[0,[125.5226,191,0],[171.1808,11,0],null,[170.687,43,0]],[1,[126.2097,222,0],[169.5852,11,0],null,[171.143,43,0]],[2,[124.9025,191,0],[168.3536,11,0],null,[173.7534,43,0]]]],[3,"iframe-nest-hard",[[0,[175.9155,195,0],[440.5644,11,0],null,[424.792,43,0]],[1,[177.8436,195,0],[425.4178,11,0],null,[444.5147,43,0]],[2,[177.8435,195,0],[443.8197,11,0],null,[445.8153,43,0]]]],[3,"right-click",[[0,[20.0949,56,0],[61.4399,33,0],null,[61.5715,104,0]],[1,[14.4089,56,0],[42.0321,33,0],null,[58.8304,104,0]],[2,[14.3675,56,0],[42.9226,33,0],null,[58.6335,104,0]]]],[3,"right-click-easy",[[0,[17.1088,58,0],[42.2517,35,0],null,[60.3055,108,0]],[1,[14.8556,58,0],[41.7388,35,0],null,[59.0464,108,0]],[2,[15.5973,58,0],[59.7637,35,0],null,[60.5955,108,0]]]],[3,"right-click-hard",[[0,[15.6803,103,0],[43.1807,65,0],null,[58.7781,149,0]],[1,[14.4377,103,0],[43.4799,65,0],null,[58.4135,149,0]],[2,[14.1952,103,0],[42.5567,65,0],null,[58.8781,149,0]]]],[4,"siblings",[[17,[40.7166,177,0],[137.5599,8,0],null,null],[42,[21.3988,177,0],[92.4973,8,0],null,null],[93,[22.8498,177,0],[88.3017,8,0],null,null],[218,[22.3179,177,0],[89.3197,8,0],null,null],[333,[22.8185,177,0],[88.3908,8,0],null,null],[680,[24.28,177,0],[88.5376,8,0],null,null]]],[4,"late-blade",[[17,[137.031,233,0],[313.6299,8,0],null,null],[42,[141.3646,233,0],[311.8435,8,0],null,null],[93,[157.6404,237,0],[313.1879,8,0],null,null],[218,[158.8765,237,0],[314.8344,8,0],null,null],[333,[155.9326,237,0],[300.5887,8,0],null,null],[680,[108.4438,229,0],[196.2122,8,0],null,null]]],[4,"same-site-port",[[17,[41.0885,152,0],[132.7396,8,0],null,null],[42,[22.2549,170,0],[89.0678,8,0],null,null],[93,[21.9725,170,0],[86.8753,8,0],null,null],[218,[21.8489,170,0],[88.8239,8,0],null,null],[333,[22.0848,170,0],[87.4184,8,0],null,null],[680,[21.5444,170,0],[87.333,8,0],null,null]]],[4,"cross-site",[[17,[29.6326,146,0],[90.2965,8,0],null,null],[42,[17.251,146,0],[68.0265,8,0],null,null],[93,[17.808,146,0],[69.324,8,0],null,null],[218,[19.2515,146,0],[68.6865,8,0],null,null],[333,[18.876,146,0],[67.2661,8,0],null,null],[680,[16.9831,146,0],[66.5435,8,0],null,null]]],[4,"remote-nested",[[17,[36.8792,146,0],[113.6205,8,0],null,null],[42,[20.6755,146,0],[93.6228,8,0],null,null],[93,[22.0651,146,0],[91.4712,8,0],null,null],[218,[22.0194,146,0],[92.1974,8,0],null,null],[333,[21.446,146,0],[94.4137,8,0],null,null],[680,[21.8693,146,0],[91.6096,8,0],null,null]]],[4,"remote-wrapper",[[17,[39.9898,152,0],[137.2419,8,0],null,null],[42,[42.3581,152,0],[1706.4706,5,3],null,null],[93,[41.5631,152,0],[102.178,8,0],null,null],[218,[39.5395,152,0],[100.8594,8,0],null,null],[333,[22.532,152,0],[92.0613,8,0],null,null],[680,[22.588,152,0],[96.0388,8,0],null,null]]],[4,"sandbox",[[17,[29.202,152,0],[93.8727,8,0],null,null],[42,[16.6954,152,0],[67.9706,8,0],null,null],[93,[17.0366,152,0],[67.0373,8,0],null,null],[218,[17.5173,152,0],[68.2983,8,0],null,null],[333,[16.526,152,0],[66.5627,8,0],null,null],[680,[16.0431,152,0],[65.7267,8,0],null,null]]],[4,"scaled",[[17,[39.3375,152,0],[128.8257,8,0],null,null],[42,[22.3244,170,0],[88.4265,8,0],null,null],[93,[21.2965,170,0],[87.7869,8,0],null,null],[218,[22.2621,170,0],[86.6099,8,0],null,null],[333,[21.0249,170,0],[88.631,8,0],null,null],[680,[22.0991,170,0],[86.4912,8,0],null,null]]],[4,"scroll-container",[[17,[40.1962,158,0],[131.969,8,0],null,null],[42,[22.2023,176,0],[90.9915,8,0],null,null],[93,[21.8721,176,0],[88.6067,8,0],null,null],[218,[23.0084,176,0],[89.2065,8,0],null,null],[333,[23.1331,176,0],[88.0452,8,0],null,null],[680,[22.8595,176,0],[87.3698,8,0],null,null]]],[4,"shadow-owner",[[17,[38.9832,152,0],[131.1948,8,0],null,null],[42,[23.1945,152,0],[85.9443,8,0],null,null],[93,[21.9258,152,0],[87.1273,8,0],null,null],[218,[22.2578,152,0],[88.3822,8,0],null,null],[333,[22.412,152,0],[89.156,8,0],null,null],[680,[21.9809,152,0],[85.3718,8,0],null,null]]],[4,"temporary-mask",[[17,[241.2027,185,0],[339.4036,8,0],null,null],[42,[240.9948,167,0],[314.2727,8,0],null,null],[93,[278.042,167,0],[289.4319,8,0],null,null],[218,[257.77,167,0],[270.0358,8,0],null,null],[333,[256.2241,185,0],[267.0036,8,0],null,null],[680,[191.2028,167,0],[273.597,8,0],null,null]]],[4,"replace-blade",[[17,[58.3655,270,0],[185.6952,8,0],null,null],[42,[38.527,270,0],[147.5686,8,0],null,null],[93,[38.7757,270,0],[148.7159,8,0],null,null],[218,[38.7336,270,0],[148.3551,8,0],null,null],[333,[41.7283,270,0],[148.51,8,0],null,null],[680,[38.9992,270,0],[147.6847,8,0],null,null]]],[4,"reload-child",[[17,[39.3599,239,0],[141.4545,8,0],null,null],[42,[37.6901,239,0],[147.883,8,0],null,null],[93,[75.2555,243,0],[150.0049,8,0],null,null],[218,[73.401,243,0],[149.4868,8,0],null,null],[333,[74.1337,243,0],[153.6527,8,0],null,null],[680,[72.9961,243,0],[152.204,8,0],null,null]]],[4,"sibling-review",[[17,[72.1546,264,0],[183.7356,8,0],null,null],[42,[73.1418,263,0],[149.6887,8,0],null,null],[93,[72.3832,263,0],[150.6592,8,0],null,null],[218,[72.3196,263,0],[148.5542,8,0],null,null],[333,[56.032,263,0],[149.647,8,0],null,null],[680,[72.9011,263,0],[149.7958,8,0],null,null]]],[4,"three-blades",[[17,[41.9039,170,0],[117.772,8,0],null,null],[42,[22.229,170,0],[97.4623,8,0],null,null],[93,[22.3961,170,0],[96.4365,8,0],null,null],[218,[22.3282,170,0],[98.3605,8,0],null,null],[333,[40.1891,170,0],[99.7004,8,0],null,null],[680,[22.0449,170,0],[97.8731,8,0],null,null]]],[4,"remote-scaled",[[17,[29.1047,146,0],[1654.3505,5,2],null,null],[42,[32.7441,146,0],[1651.3998,5,2],null,null],[93,[25.9376,146,0],[1634.1598,5,2],null,null],[218,[31.2832,146,0],[1653.3713,5,2],null,null],[333,[37.1083,146,0],[1635.9577,5,2],null,null],[680,[36.7086,146,0],[1648.2733,5,2],null,null]]],[4,"scaled-chain",[[17,[40.1019,170,0],[152.9314,8,0],null,null],[42,[22.1787,170,0],[110.9104,8,0],null,null],[93,[22.0104,170,0],[92.6034,8,0],null,null],[218,[24.0064,170,0],[109.6065,8,0],null,null],[333,[21.1089,170,0],[110.2336,8,0],null,null],[680,[23.3223,170,0],[110.337,8,0],null,null]]],[4,"cross-site-review",[[17,[72.9406,239,0],[151.419,8,0],null,null],[42,[55.5752,239,0],[132.2666,8,0],null,null],[93,[55.6343,239,0],[132.4107,8,0],null,null],[218,[55.2207,239,0],[132.7624,8,0],null,null],[333,[56.5128,239,0],[131.9437,8,0],null,null],[680,[55.8797,239,0],[131.0654,8,0],null,null]]],[5,"cross-site",[[1200,[33.5027,151,0],[89.9594,10,0],null,null],[1201,[16.8582,151,0],[68.2983,10,0],null,null],[1202,[16.9792,151,0],[68.041,10,0],null,null],[1203,[17.4134,151,0],[68.1252,10,0],null,null],[1204,[17.1853,151,0],[66.5407,10,0],null,null],[1205,[17.6668,151,0],[66.9874,10,0],null,null],[1206,[16.619,151,0],[66.9725,10,0],null,null],[1207,[16.4777,151,0],[66.1057,10,0],null,null],[1208,[15.4557,151,0],[66.9008,10,0],null,null],[1209,[17.0686,151,0],[66.4898,10,0],null,null],[1210,[15.6707,151,0],[66.3828,10,0],null,null],[1211,[16.8491,151,0],[66.9224,10,0],null,null]]],[5,"remote-nested",[[1200,[37.1741,151,0],[112.0127,10,0],null,null],[1201,[20.3235,151,0],[92.1336,10,0],null,null],[1202,[20.3595,151,0],[91.2899,10,0],null,null],[1203,[22.0536,151,0],[91.4415,10,0],null,null],[1204,[21.805,151,0],[90.6395,10,0],null,null],[1205,[23.2332,151,0],[91.3135,10,0],null,null],[1206,[20.3468,151,0],[90.2877,10,0],null,null],[1207,[19.4604,151,0],[91.0634,10,0],null,null],[1208,[19.8723,151,0],[90.1567,10,0],null,null],[1209,[21.333,151,0],[91.9897,10,0],null,null],[1210,[22.2748,151,0],[91.2876,10,0],null,null],[1211,[22.1436,151,0],[92.6925,10,0],null,null]]],[5,"remote-wrapper",[[1200,[40.2245,157,0],[113.5336,10,0],null,null],[1201,[40.1031,157,0],[99.9566,10,0],null,null],[1202,[40.0031,157,0],[101.3406,10,0],null,null],[1203,[39.5112,157,0],[91.7324,10,0],null,null],[1204,[41.1649,157,0],[100.3324,10,0],null,null],[1205,[40.4828,157,0],[99.1526,10,0],null,null],[1206,[42.1278,157,0],[102.7362,10,0],null,null],[1207,[39.8807,157,0],[99.8499,10,0],null,null],[1208,[39.6481,157,0],[102.3505,10,0],null,null],[1209,[39.4001,157,0],[101.4214,10,0],null,null],[1210,[40.0345,157,0],[1708.6299,6,3],null,null],[1211,[41.8973,157,0],[105.6415,10,0],null,null]]],[5,"sandbox",[[1200,[37.8258,157,0],[109.3741,10,0],null,null],[1201,[34.8892,157,0],[71.2541,10,0],null,null],[1202,[17.2318,157,0],[67.4181,10,0],null,null],[1203,[18.3462,157,0],[68.7246,10,0],null,null],[1204,[18.1215,157,0],[67.89,10,0],null,null],[1205,[32.609,157,0],[68.3957,10,0],null,null],[1206,[16.3,157,0],[67.1564,10,0],null,null],[1207,[16.3813,157,0],[66.331,10,0],null,null],[1208,[16.2164,157,0],[66.657,10,0],null,null],[1209,[31.9632,157,0],[67.8282,10,0],null,null],[1210,[18.1793,157,0],[68.3895,10,0],null,null],[1211,[31.6364,157,0],[1665.411,6,3],null,null]]],[5,"remote-scaled",[[1200,[29.0379,151,0],[1650.7998,6,2],null,null],[1201,[36.9435,151,0],[1641.8505,6,2],null,null],[1202,[25.4792,151,0],[1638.0755,6,2],null,null],[1203,[24.2523,151,0],[1647.2564,6,2],null,null],[1204,[19.3608,151,0],[1639.7974,6,2],null,null],[1205,[27.4555,151,0],[1635.3504,6,2],null,null],[1206,[23.4487,151,0],[1638.573,6,2],null,null],[1207,[23.4177,151,0],[1646.2831,6,2],null,null],[1208,[20.2625,151,0],[1633.0273,6,2],null,null],[1209,[25.0649,151,0],[1650.6318,6,2],null,null],[1210,[22.9894,151,0],[1640.0522,6,2],null,null],[1211,[29.3615,151,0],[1651.3821,6,2],null,null]]],[5,"cross-site-review",[[1200,[41.3081,250,0],[152.4073,10,0],null,null],[1201,[58.0845,244,0],[132.1589,10,0],null,null],[1202,[55.7427,244,0],[132.8683,10,0],null,null],[1203,[55.5292,244,0],[130.7583,10,0],null,null],[1204,[57.6418,244,0],[132.6828,10,0],null,null],[1205,[41.7604,240,0],[132.2849,10,0],null,null],[1206,[57.4824,244,0],[134.2213,10,0],null,null],[1207,[55.6505,244,0],[132.9237,10,0],null,null],[1208,[54.7149,244,0],[133.7596,10,0],null,null],[1209,[59.3301,244,0],[1665.6015,6,2],null,null],[1210,[58.7764,244,0],[131.2126,10,0],null,null],[1211,[56.8823,244,0],[130.823,10,0],null,null]]]],"decision":[["Delivery",4,[177.298,182.202,1351.0],[400.98,419.08,6170.0],1716.0],["Fare change",5,[32.3885,43.133,1054.0],[230.4925,251.617,4592.0],1183.0],["Alert settings",3,[26.5865,33.454,960.0],[162.502,165.774,4400.0],1337.0],["Delivery with old slot",4,[178.5095,184.751,1370.0],[414.456,419.806,6263.0],1747.0],["Three primary tasks",12,[236.3195,252.089,3365.0],[794.79,821.608,15162.0],4236.0]],"batches":[[1,"que",118.285,1769.398,1905.3485,150.3845,429.75,1903.339],[1,"rust",422.762,3008.555,3444.2065,262.7025,553.45,3106.229],[4,"que",148.246,513.663,661.7945,141.4575,724.55,516.362],[4,"rust",447.379,886.808,1334.6945,252.8605,873.9,896.157]]};
+const $=id=>document.getElementById(id);
+const fmt=(n,d=0)=>n==null?'—':n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const ms=n=>n==null?'—':fmt(n,n<10?2:1);
+const sum=xs=>xs.reduce((a,b)=>a+b,0);
+const median=xs=>{if(!xs.length)return null;const s=xs.slice().sort((a,b)=>a-b),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
+const p95=xs=>xs.length?xs.slice().sort((a,b)=>a-b)[Math.ceil(.95*xs.length)-1]:null;
+const policies=['Targeted reads','Scoped snapshot','Full snapshot'];
+const err=['Passed','Reward missed','Click timeout','Receipt timeout'];
+const state={policy:0,all:false,changes:false,page:0,expanded:null};
+const cases=dataset.cases.map(([s,name,rows],index)=>({s,name,rows,index}));
+function sample(rows){
+  const which=2+state.policy;
+  const eligible=rows.filter(r=>r[which]);
+  const selected=eligible.filter(r=>state.all || (!r[1][2]&&!r[which][2]));
+  function stats(k){
+    const m=selected.map(t=>t[k][0]),tok=selected.map(t=>t[k][1]);
+    return {pass:eligible.filter(t=>!t[k][2]).length,p50:median(m),p95:p95(m),elapsed:sum(m),tokens:sum(tok),middle:median(tok)};
+  }
+  return {n:eligible.length,timed:selected.length,q:stats(1),r:stats(which),rows:eligible};
+}
+function pill(id,active){$(id).setAttribute('aria-pressed',String(active))}
+function drawSuites(){
+  const grouped=dataset.names.map((name,i)=>({name,i,...sample(cases.filter(c=>c.s===i).flatMap(c=>c.rows))})).filter(x=>x.n);
+  const all=sample(cases.flatMap(c=>c.rows));
+  const max=Math.max(...grouped.flatMap(v=>[v.q.p50,v.r.p50]));
+  function bars(t){
+    return ['q','r'].map(k=>'<div class="barrow '+k+'"><span class="bar-track" aria-hidden="true"><i style="width:'+100*t[k].p50/max+'%"></i></span><b><span class="a11y">'+(k==='q'?'Que ':'Playwright Rust ')+'</span>'+ms(t[k].p50)+'</b></div>').join('')
+  }
+  function line(t,total){
+    const title=total?'Overall':'<button type="button" class="more" data-suite="'+t.i+'" aria-label="Inspect '+t.name+' trials">'+t.name+'</button>';
+    return '<tr><th scope="row">'+title+'</th><td class="qv">'+t.q.pass+'/'+t.n+'</td><td class="rv">'+t.r.pass+'/'+t.n+'</td><td>'+t.timed+'</td><td class="bars">'+bars(t)+'</td><td>'+fmt(t.q.tokens)+'</td><td>'+fmt(t.r.tokens)+'</td></tr>'
+  }
+  $('suites').innerHTML=grouped.map(t=>line(t,false)).join('');
+  $('pooled').innerHTML=line(all,true);
+  $('basis').textContent=(state.all?'All '+all.n+' scored pairs, including timeouts. ':all.timed+' pairs passed on both sides. ')+'Summed trial time was '+fmt(all.q.elapsed/1000,2)+' s for Que and '+fmt(all.r.elapsed/1000,2)+' s for Playwright Rust. Token columns show totals. Pass counts include all attempts.';
+  pill('shared',!state.all);pill('attempts',state.all);
+  const previous=$('filter').value;
+  $('filter').innerHTML='<option value="">All suites</option>'+grouped.map(g=>'<option value="'+g.i+'">'+g.name+'</option>').join('');
+  if(grouped.some(g=>String(g.i)===previous))$('filter').value=previous;
+  const count=cases.filter(c=>c.rows[0][2+state.policy]).length;
+  $('caseHeader').textContent='Inspect '+count+' test cases and individual trials';
+  clearPage();
+}
+function clearPage(){state.page=0;state.expanded=null;drawCases()}
+function detail(stats){
+  const cells=x=>'<td>'+(x[2]?'<span class="bad">'+err[x[2]]+'</span>':'Passed')+'</td><td>'+fmt(x[0],2)+'</td><td>'+fmt(x[1])+'</td>';
+  return '<tr class="extra"><td colspan="7"><table class="inner"><thead><tr><th>Seed or round</th><th>Que outcome</th><th>ms</th><th>Tokens</th><th>Rust outcome</th><th>ms</th><th>Tokens</th></tr></thead><tbody>'+stats.rows.map(r=>'<tr><th>'+r[0]+'</th>'+cells(r[1])+cells(r[state.policy+2])+'</tr>').join('')+'</tbody></table></td></tr>';
+}
+function drawCases(){
+  const search=$('query').value.trim().toLowerCase();
+  const suite=$('filter').value;
+  const filtered=cases.map(c=>({...c,...sample(c.rows)})).filter(c=>c.n && (!suite||String(c.s)===suite) && (c.name+' '+dataset.names[c.s]).toLowerCase().includes(search) && (!$('missed').checked || c.q.pass<c.n||c.r.pass<c.n));
+  const start=state.page*10,shown=filtered.slice(start,start+10);
+  const times=x=>x.p50==null?'—':ms(x.p50)+' · '+ms(x.p95);
+  const passes=(t,c)=>'<span class="'+(c.pass===t.n?'':'bad')+'">'+c.pass+'/'+t.n+'</span>';
+  $('caseRows').innerHTML=shown.map(t=>{
+    const open=state.expanded===t.index;
+    return '<tr><th scope="row"><button class="link" type="button" data-case="'+t.index+'" aria-expanded="'+open+'">'+t.name+'</button><span class="sub">'+dataset.names[t.s]+'</span></th><td>'+passes(t,t.q)+' · '+passes(t,t.r)+'</td><td>'+t.timed+'</td><td class="qv">'+times(t.q)+'</td><td class="rv">'+times(t.r)+'</td><td>'+fmt(t.q.middle,1)+'</td><td>'+fmt(t.r.middle,1)+'</td></tr>'+(open?detail(t):'')
+  }).join('') || '<tr><td colspan="7">No test matched these filters.</td></tr>';
+  $('caseNote').textContent=policies[state.policy]+' · '+(state.all?'All attempts':'Both passed')+'. Expand a test for every attempted seed. A dash means no pair qualified for timing.';
+  $('pageStat').textContent=(filtered.length?start+1:0)+'–'+(start+shown.length)+' of '+filtered.length+' cases';
+  $('prev').disabled=!start;$('next').disabled=start+shown.length>=filtered.length;
+}
+function openCases(suite,failed){
+  $('policy').value=String(state.policy);
+  $('filter').value=suite;$('missed').checked=failed;$('query').value='';
+  $('cases').open=true;
+  clearPage();
+  $('cases').scrollIntoView({block:'start'});
+}
+function drawTasks(){
+  const pct=(q,r)=>fmt(100*(1-q/r),1)+'%';
+  const timing=t=>ms(t[0])+' · '+ms(t[1]);
+  $('taskRows').innerHTML=dataset.decision.map(([name,d,q,r,delta],i)=>{
+    const total=i===4,token=state.changes?delta:r[2];
+    return '<tr class="'+(total?'total':'')+'"><th scope="row">'+name+'</th><td>'+d+'</td><td class="qv">'+timing(q)+'</td><td class="rv">'+timing(r)+'</td><td>'+fmt(q[2])+'</td><td>'+fmt(token)+'</td><td>'+pct(q[2],token)+'</td></tr>'
+  }).join('');
+  $('agentNote').textContent=state.changes?'The first Rust view stays full. Each later view uses a verified lossless line patch if shorter. Encoding was outside the timer.':'Rust shows a fresh AI accessibility snapshot at each checkpoint. Que sends the initial view and subsequent changes, including relevant alternatives.';
+  pill('full',!state.changes);pill('delta',state.changes);
+}
+function drawBatches(){
+  $('batchRows').innerHTML=dataset.batches.map(([n,e,boot,wall,total,job,memory,tail])=>'<tr><th scope="row"><span class="ser '+(e==='que'?'q':'r')+'">'+(e==='que'?'Que':'Playwright Rust')+'</span></th><td>'+n+'</td><td>'+fmt(boot)+'</td><td><strong>'+fmt(wall)+'</strong></td><td>'+fmt(tail)+'</td><td>'+fmt(total)+'</td><td>'+fmt(job,1)+'</td><td>'+fmt(memory)+'</td></tr>').join('');
+}
+function download(){
+  const csv=[['suite','case','seed_or_round','engine','observation_policy','passed','elapsed_ms','observation_tokens','outcome']];
+  for(const c of cases)for(const [seed,...scores] of c.rows)scores.forEach((t,index)=>{
+    if(t)csv.push([dataset.names[c.s],c.name,seed,index?'Playwright Rust':'Que',index?policies[index-1]:'Compact',t[2]?'false':'true',t[0],t[1],err[t[2]]])
+  });
+  const blob=new Blob([csv.map(r=>r.join(',')).join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='que-vs-playwright-rust.csv';document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+}
+$('download').onclick=download;
+$('policy').onchange=()=>{state.policy=Number($('policy').value);drawSuites()};
+$('shared').onclick=()=>{state.all=false;drawSuites()};
+$('attempts').onclick=()=>{state.all=true;drawSuites()};
+$('full').onclick=()=>{state.changes=false;drawTasks()};
+$('delta').onclick=()=>{state.changes=true;drawTasks()};
+$('suites').onclick=e=>{const b=e.target.closest('[data-suite]');if(b)openCases(b.dataset.suite,false)};
+$('failures').onclick=()=>{state.policy=0;state.all=true;drawSuites();openCases('',true)};
+$('filter').onchange=clearPage;$('query').oninput=clearPage;$('missed').onchange=clearPage;
+$('reset').onclick=()=>openCases('',false);
+$('caseRows').onclick=e=>{
+  const b=e.target.closest('[data-case]');if(!b)return;
+  const index=Number(b.dataset.case);
+  state.expanded=state.expanded===index?null:index;
+  drawCases();
+  $('caseRows').querySelector('[data-case="'+index+'"]').focus({preventScroll:true});
+};
+for(const id of ['prev','next'])$(id).onclick=()=>{state.page+=(id==='prev'?-1:1);state.expanded=null;drawCases();$('cases').scrollIntoView({block:'start'})};
+$('policy').value='0';drawSuites();drawTasks();drawBatches();
+</script>
+</body>
+</html>
