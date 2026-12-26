@@ -44,9 +44,15 @@ pub(super) struct Feedback {
     menus: Vec<u64>,
     refused: Option<(usize, V)>,
     blocker: V,
+    changed: V,
 }
 
 impl Feedback {
+    pub(super) fn changed(&mut self, guard: &V) {
+        self.changed = json!({"target":guard["target"],"container":guard["container"],
+            "role":guard["role"],"dispatched":false});
+    }
+
     pub(super) fn record(&mut self, delta: &V, step: usize) {
         if delta["nodes"].is_array() || delta["refresh"].is_string() {
             self.menus.clear();
@@ -97,6 +103,12 @@ impl Feedback {
                 .filter(|n| n["masked"] != true)
         };
         let at = &reply["at"];
+        if reply["reason"] == "state_changed"
+            && reply["dispatched"] == false
+            && !self.changed.is_null()
+        {
+            facts["changed"] = self.changed;
+        }
         if reply["reason"] == "occluded" && reply["dispatched"] == false {
             let mut blocked = at.clone();
             blocked["dispatched"] = json!(false);

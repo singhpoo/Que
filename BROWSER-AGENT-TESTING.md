@@ -44,7 +44,7 @@ All four cases must pass. The last two distinguish a failed purchase from a fail
 
 ## Will Que automatically stop a purchase if the price changes?
 
-A new dialog can pause a batch. **A text-only price change may leave the same button available.** In the second test the button never moves, so the batch checks the exact reviewed quote before clicking.
+Que can pause on a new dialog or on [changes inside the result that owns a click](CONTROLS.md#review-a-changed-result). **The price can also appear outside that result.** In the second test the button stays put and the quote appears in a separate status. The batch checks the exact reviewed quote before clicking.
 
 ```text
 click Review;expect status "Reviewed $52";click Buy

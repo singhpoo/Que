@@ -4,6 +4,31 @@
 
 The scripted benchmarks run on a common Chromium headless shell. They measure driver behavior, task completion and observation volume. Model reasoning and generation time are outside those measurements. The separate [decision benchmark](decisions/README.md) gives an independent agent a fresh browser and an unfamiliar goal. It records the actual command and observation sequence for each driver.
 
+## When the offer changes but its button stays put
+
+[Run the benchmark](offer-guards.mjs) · [864 paired trials](published/offer-guards.csv) · [Earlier build](https://github.com/singhpoo/Que/commit/3f72a860012c59164b14a43ff0d9a016ac425798)
+
+An offline page refreshes a result before the next queued click. Four scenarios should hold the selection. Two should let it through. A separate read checks the page receipt, which records every selection. Held results must also stay unselected through an inspection and `resume`.
+
+| Scenario | Correct before | Correct after | Median plan time before / after (ms) | Median text tokens before / after |
+| --- | ---: | ---: | ---: | ---: |
+| Price increased | 24/144 | 144/144 | 3.32 / 2.27 | 117 / 96 |
+| Refund policy changed | 24/144 | 144/144 | 3.29 / 2.28 | 118 / 97 |
+| Heading replaced with an identical copy | 24/144 | 144/144 | 3.31 / 2.23 | 133 / 112 |
+| Price changed behind a loading mask | 24/144 | 144/144 | 187.03 / 64.79 | 128 / 102 |
+| Only a neighboring result changed | 144/144 | 144/144 | 3.39 / 3.42 | 118 / 119 |
+| No relevant change | 144/144 | 144/144 | 3.23 / 3.31 | 109 / 110 |
+
+The earlier guard covered the table row. The [expanded guard](../CONTROLS.md#review-a-changed-result) also held the article, list item and three compact named containers. Unwanted selections fell from 480 to zero in these fixtures. The faster changed cases stop before a browser input. On the 288 valid pairs the median within-pair time change was +31 microseconds.
+
+The same host alternated the two local builds across 24 rounds and six workers. Each layout rotated between name and numeric targets. Native elapsed time measures `click Refresh;click Pick` or its numeric equivalent, excluding navigation and verification. Tokens count the initial view and the plan's text reply with `o200k_base`, excluding JSON, the host prompt, verification and model output. No model or live booking service participated.
+
+```sh
+node benchmarks/offer-guards.mjs offers "$BASELINE" bin/que 24
+```
+
+Use `CHROMIUM_PATH` with an isolated headless shell. The script writes `report.json` with binary and script hashes and `pairs.csv` under `benchmarks/runs/offers/`. `before_us` and `after_us` are microseconds. The CSV uses `picked` for an observed page selection, `held` for an unsent second input, `protectedOnResume` for a second verified hold and `identified` for a matching `feedback.changed.target`.
+
 ## Native edits during background updates
 
 [Run the study](native-preflight.mjs) · [144 measurements](published/native-preflight.csv) · [Control source](https://github.com/singhpoo/Que/tree/2f41a0c17a8db858238058a6d14244cef373dd9f)

@@ -127,6 +127,8 @@ export interface Blocker extends CoveringRow {
 }
 
 export interface Feedback {
+  /** An unsent action whose original result no longer matches. */
+  changed?: { target: number; container: number; role: string; dispatched: false }
   menus?: Array<{
     id: number
     choices: Array<string | Pick<SelectOption, 'label' | 'group' | 'disabled' | 'clipped'>>

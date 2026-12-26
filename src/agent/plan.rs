@@ -6,7 +6,7 @@ const MAX_READS: usize = 8;
 
 // An ordinary reference click needs both a revision check and a hit test.
 // Only the check can run ahead. The browser input still waits for Rust to
-// accept the observed view, row guards and any earlier edit confirmations.
+// accept the observed view, result guards and any earlier edit confirmations.
 pub(crate) fn click(tab: &Tab, step: &V) -> Option<u64> {
     if step["kind"] != "click"
         || step["ref"].is_null()

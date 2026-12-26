@@ -519,12 +519,19 @@ struct SessionOptions {
     pause_window: u32,
 }
 
+struct Held {
+    doc: u64,
+    rev: u64,
+    steps: VecDeque<V>,
+    bindings: guards::Bindings,
+}
+
 #[derive(Default)]
 pub(super) struct Agent {
     windows: windows::Manager,
     notes: notes::Notes,
     next_context: u64,
-    pending: Option<(u64, u64, VecDeque<V>)>,
+    pending: Option<Held>,
     need_full: bool,
     cancel_only: bool,
     pub(super) clip: V,
@@ -581,6 +588,18 @@ impl Transcript {
         self.text.push(line);
     }
 
+    fn changed(&mut self, guard: &V) {
+        let kind = if guard["role"] == "row" {
+            "ROW_CHANGED"
+        } else {
+            "ITEM_CHANGED"
+        };
+        self.push(format!("{kind} {}", guard["target"]));
+        if let Some(facts) = &mut self.feedback {
+            facts.changed(guard);
+        }
+    }
+
     fn rows(&mut self, delta: &V, scope: &str) {
         let Some(changes) = &mut self.changes else {
             return;
@@ -625,6 +644,13 @@ fn source(tab: &Tab, key: u64) -> V {
 }
 
 impl Agent {
+    fn identify(&mut self, view: &mut View) {
+        if view.context == 0 {
+            self.next_context += 1;
+            view.context = self.next_context;
+        }
+    }
+
     async fn preview_main(
         &mut self,
         c: &mut Pipe,
@@ -702,8 +728,9 @@ impl Agent {
         let tab = tabs.get(&key).ok_or("unknown tab")?;
         let dialog = c.has_dialog(&tab.session);
         let first = batch[0]["kind"].as_str().unwrap();
+        let mut bindings = guards::Bindings::default();
         if !matches!(first, "open" | "back" | "forward" | "reload" | "resume") {
-            guards::bind(&tab.view, &mut batch);
+            bindings.bind(&tab.view, &mut batch);
         }
         let first = batch[0]["kind"].as_str().unwrap();
         let mut location = (1, first.to_owned(), V::Null);
@@ -783,7 +810,12 @@ impl Agent {
             self.need_full |= r["refresh"].is_string();
             lines.record(&r);
             reason = r["reason"].as_str().unwrap_or("dialog_handled").to_owned();
-            batch = self.pending.take().map(|p| p.2).unwrap_or_default();
+            if let Some(held) = self.pending.take() {
+                batch = held.steps;
+                bindings = held.bindings;
+            } else {
+                batch.clear();
+            }
         } else if first == "cancel" {
             self.pending.take().ok_or("nothing paused")?;
             self.cancel_only = false;
@@ -793,14 +825,13 @@ impl Agent {
             dispatched = V::Null;
             batch.clear();
         } else if resuming {
-            let &(doc, rev, _) = self.pending.as_ref().ok_or("nothing paused")?;
+            let held = self.pending.as_ref().ok_or("nothing paused")?;
+            let (doc, rev) = (held.doc, held.rev);
             if self.need_full {
                 return Err("cancel and request full after navigation".into());
             }
             let mut probe = json!({"op":"observe"});
-            if !replacing
-                && let Some(fields) = guards::pending_edits(&self.pending.as_ref().unwrap().2)
-            {
+            if !replacing && let Some(fields) = guards::pending_edits(&held.steps) {
                 probe["verify_fields"] = fields.clone();
             }
             let r = send(c, tabs, key, probe).await?;
@@ -810,7 +841,8 @@ impl Agent {
                 // the original plan. Its unsent steps never enter this batch.
                 batch.pop_front();
             } else {
-                batch = prior.2;
+                batch = prior.steps;
+                bindings = prior.bindings;
             }
             if r["document"] != doc || r["revision"] != rev || r["reason"].is_string() {
                 lines.record(&r);
@@ -934,8 +966,12 @@ impl Agent {
                 reason = e.to_string();
                 break;
             }
-            if guards::row_changed(v, &mut s) {
-                lines.push(format!("ROW_CHANGED {}", s["ref"]));
+            let guard = s
+                .as_object_mut()
+                .and_then(|s| s.remove("guard"))
+                .unwrap_or_default();
+            if bindings.changed(v, &s, &guard) {
+                lines.changed(&guard);
                 reason = "state_changed".into();
                 break;
             }
@@ -1059,6 +1095,13 @@ impl Agent {
             if k == "remember" {
                 self.notes.capture(&s, &tabs[&key], key, &mut r);
             }
+            if r["dispatched"] == false
+                && (r["reason"].is_null() || r["reason"] == "state_changed")
+                && bindings.changed(&tabs[&key].view, &s, &guard)
+            {
+                r["reason"] = json!("state_changed");
+                lines.changed(&guard);
+            }
             if input
                 && tabs[&key].frame.is_some()
                 && r["dispatched"] == true
@@ -1097,7 +1140,12 @@ impl Agent {
                             .eval(c, &format!("surface.atUrl({})", s["url"]), true)
                             .await
                             .is_ok_and(|v| v == true);
-                    guards::bind(&tab.view, &mut batch);
+                    // The very first open can be followed by an input that
+                    // pauses. Its bindings must already use the identity
+                    // that the caller receives with the pause.
+                    let view = &mut tabs.get_mut(&key).unwrap().view;
+                    self.identify(view);
+                    bindings.bind(view, &mut batch);
                     if !verified {
                         r["reason"] = json!("navigation");
                     }
@@ -1293,9 +1341,14 @@ impl Agent {
         }
         if !reason.is_empty() && !unknown && self.pending.is_none() {
             let v = &tabs[&self.windows.active.unwrap_or(key)].view;
-            self.pending = Some((v.doc, v.rev, batch));
+            self.pending = Some(Held {
+                doc: v.doc,
+                rev: v.rev,
+                steps: batch,
+                bindings,
+            });
         }
-        let left = self.pending.as_ref().map(|p| p.2.len()).unwrap_or(0);
+        let left = self.pending.as_ref().map(|p| p.steps.len()).unwrap_or(0);
         if self.pending.is_some() && reason.is_empty() {
             reason = "held".into()
         }
@@ -1352,10 +1405,7 @@ impl Agent {
             .get_mut(&active)
             .filter(|t| t.view.initialized && !self.need_full);
         let view = if let Some(tab) = current {
-            if tab.view.context == 0 {
-                self.next_context += 1;
-                tab.view.context = self.next_context;
-            }
+            self.identify(&mut tab.view);
             if self.options.return_changes {
                 reply["view"] = source(tab, active);
                 if closed_tab {

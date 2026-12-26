@@ -234,6 +234,7 @@ This helper shows the relevant part of a filtered observation. Keep any requeste
 
 - `menus` contains changed native picker previews and visible choices from a rejected selection. Each menu has an `id` and `choices`. A plain string is a label. Grouped, disabled or clipped labels retain their flags. `picked` is a zero-based index, `open` records an observed open menu, and `next` is the offset for `q.options`. An absent `picked` can mean the selection is outside the visible preview. Check the row’s `value` and page if needed.
 - `blocked` identifies the unsent step, its target, any observed selection state and the optional covering row and controls. A blocked choice says nothing about stock or availability. Earlier inputs in that same batch may already have landed.
+- `changed` identifies a pending click whose [original result](CONTROLS.md#review-a-changed-result) could no longer be verified. It includes the original `target`, `container`, `role` and `dispatched: false`. Read the latest terms before deciding whether to replace the held plan.
 - `unconfirmedRef` identifies an edit to inspect. `startupBlank` flags the internal page reached through history.
 - `limits` describes the declared bounds of a native field when Que rejects an unsent date, time or slider edit. Match `target` and `inputType` to the intended field. A form can change its constraints as it loads. Use `get ID` to read them again. The [flight form example](examples/flight-form.mjs) keeps the requested date unchanged.
 

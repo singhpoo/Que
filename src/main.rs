@@ -923,14 +923,13 @@ impl Tab {
         let mut blocker = V::Null;
         let mut waiting_on_modal = false;
         let mut old = self.view.clone();
-        let row = step["ref"].as_u64().and_then(|target| {
+        let item = step["ref"].as_u64().and_then(|target| {
             matches!(
                 step["kind"].as_str(),
                 Some("click" | "rightclick" | "dblclick")
             )
-            .then(|| old.row_context(target))
+            .then(|| old.action_context(target))
             .flatten()
-            .map(|facts| (target, facts))
         });
         let mut sent = false;
         let mut already_set = false;
@@ -967,8 +966,8 @@ impl Tab {
                 update["reason"] = json!("state_changed");
                 break update;
             }
-            if let Some((target, expected)) = &row
-                && self.view.row_context(*target).as_ref() != Some(expected)
+            if let Some(expected) = &item
+                && !expected.matches(&self.view)
             {
                 update["reason"] = json!("state_changed");
                 break update;

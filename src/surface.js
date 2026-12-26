@@ -27,6 +27,7 @@
     nav: 'navigation',
     form: 'form',
     section: 'region',
+    article: 'article',
     table: 'table',
     tr: 'row',
     td: 'cell',

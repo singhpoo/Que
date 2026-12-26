@@ -79,10 +79,8 @@ fn source_changed(view: &View, refs: &[V], delta: &V) -> bool {
     let Some(changed) = delta["upsert"].as_array() else {
         return true;
     };
-    changed.iter().any(|n| {
-        refs.iter()
-            .any(|r| view.related(r.as_u64().unwrap(), id(n)))
-    })
+    refs.iter()
+        .any(|r| view.related_update(r.as_u64().unwrap(), changed))
 }
 
 impl Notes {

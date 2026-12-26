@@ -226,6 +226,10 @@ Workers include [`reply.feedback`](NODE.md#forward-compact-feedback) by default 
 
 If you build the agent’s prompt from selected rows, pass through `feedback` with the action result before requesting the next decision. The field contains evidence Que already observed. It adds no browser calls and never triggers a retry. A host that already forwards the same labels and blocker details can omit this extra field with `feedback: false`, `feedback=False` or `--no-feedback`.
 
+### What if a price changes but the button stays in place?
+
+Suppose `click Refresh;click 45` updates a fare from $214 to $530 in the same article. Que holds the second click and returns `ITEM_CHANGED 45`. The worker's `feedback.changed` identifies the original target and card. The agent can inspect the new price and discard the pending action. [See which results Que checks](CONTROLS.md#review-a-changed-result).
+
 ### How does the agent compare results across pages?
 
 Ask Que to keep the facts the task needs. For example, if row 42 contains a flight and 57 its change policy, send `remember outbound 42 57` before leaving the page. Que reads both in one browser turn and acknowledges the save. On a later page, `recall outbound` returns their labels and displayed text together. Each note identifies the original tab, view, document and revision. Old observations carry no clickable references.

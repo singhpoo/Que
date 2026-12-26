@@ -25,6 +25,7 @@ Append wait ms to find for a hit, gone ms for zero matches without nth. Check fo
 wait visible|hidden|enabled|disabled|focused|editable|checked|unchecked ID [ms] | wait url substring [ms] | wait load [ms] | wait ms
 dblclick|rightclick|check|uncheck|focus|blur|selecttext ID | drag ID ID | down|up x y [button] | keydown|keyup key | press Ctrl+a
 back | forward | reload | url | title | image x y width height
+On ITEM_CHANGED or ROW_CHANGED the target click was unsent. Inspect the current item and terms before a new plan. Do not retry blindly.
 On PAUSE occluded the stopped input was unsent. Earlier steps may have landed. Read BLOCKER or feedback.blocked for the covering control and observed state. Never dismiss automatically.
 upload ID filename | downloads [filename] | console | network (host opt-in)
 Standalone: tabs | newtab | tab N | closetab | frames [ending "/path"] | frame N | frame main

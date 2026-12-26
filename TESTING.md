@@ -180,7 +180,8 @@ def test_toggle(self):
 | `DONE` | The batch finished. Check a meaningful application outcome. |
 | `PAUSE new_ui` | Inspect the new surface and expected remaining count. Resume only for the expected branch. Even zero remaining steps requires a decision. |
 | `PAUSE held` | An inspection finished while the original batch is still held. |
-| `PAUSE state_changed` | Recheck the latest view and record identity. Prefer canceling and replanning when the target changed. |
+| `PAUSE state_changed` | Check for `ITEM_CHANGED` or `ROW_CHANGED`. Confirm that the input was unsent, inspect the [original result and current terms](CONTROLS.md#review-a-changed-result) and discard stale plans. |
+| `PAUSE target_moved` | Review the latest geometry and target identity before proposing a fresh action. |
 | `PAUSE dialog` | Inspect the message, then send `accept` or `dismiss` separately. Inspect the next reply before continuing. |
 | `PAUSE popup` | Inspect `tabs`, cancel the old continuation before switching, then send `tab N` with a listed number. |
 | `PAUSE navigation` | Inspect `full`, then `url`. Check the destination and discard stale steps. On Chromium, `startupBlank: true` identifies a [return to the worker's internal page](WORKFLOW.md#when-an-app-returns-to-the-startup-page). |

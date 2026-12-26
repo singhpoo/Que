@@ -52,6 +52,21 @@ test('a fresh hit test on a busy page rejects changed geometry, replacement and 
       assert.equal(result.receipt, 'idle')
       if (!reason) assert.ok(result.answer.x > 0 && result.answer.y > 0)
       if (event === 'dialog') assert.equal(result.answer.modal, true)
+      if (event === 'moved') {
+        // A host may read again and propose this same, now-stable target.
+        // Verify its new point without silently accepting the old one.
+        const reviewed = await page.evaluate(async () => {
+          const view = await surface.take(true)
+          const button = view.rows.find((n) => n.name === 'Pause race')
+          const current = surface.target(button.id, 'click', true)
+          return {
+            enabled: !button.disabled,
+            target: document.elementFromPoint(current.x, current.y)?.id,
+            receipt: document.querySelector('#out').textContent,
+          }
+        })
+        assert.deepEqual(reviewed, { enabled: true, target: 'target', receipt: 'idle' })
+      }
     }
   } finally {
     await browser.close()

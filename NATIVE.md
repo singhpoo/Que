@@ -188,7 +188,7 @@ Pointer positions and image regions are relative to the selected viewport. An un
 
 For a delayed result, submit `click 85;find within 81 role radio fresh 800` with current references. A new option can arrive with the interruption itself. See [fresh result semantics](CONTROLS.md#wait-for-a-result-of-one-click). Check `remaining` and the stopping step before continuing. A wait may report `sent=false` after earlier clicks were delivered. [Worker replies](PARALLEL.md#use-json-lines-from-another-language) also give the confirmed count as `sentInputs`.
 
-When a click targets a table row already present in the view, Que binds the row's visible labels, identities and selection states before earlier steps can change them. If these facts change, a pending click can return `PAUSE state_changed` and `ROW_CHANGED ref`. Review the row and issue a new plan. Que does not infer a price limit or verify facts outside that row. Keep a final purchase or submission separate.
+For a click inside an indexed result, Que can hold the input if the price, terms or identity changed. Look for `PAUSE state_changed` with `ROW_CHANGED ref` on a table row or `ITEM_CHANGED ref` on a recognized card. These checks survive waits and pauses. [Review the affected item](CONTROLS.md#review-a-changed-result) before sending a new plan. Keep any final purchase separate.
 
 Use standalone [history commands](WORKFLOW.md) to inspect the new destination before acting. After an iframe navigates across origins, list `frames` again and reselect the current frame. Que discards detached browser sessions. If a frame vanishes during an action, inspect the parent and any receipt before deciding what to do next.
 
