@@ -17,6 +17,7 @@ menuOpen means the native picker opened. Read choices and replan the held action
 set ID number (native range)
 row ID text | expect [role] name
 find role button name Save | find role switch iname Voices details | find label text | find within ID contains text nth 0 | get ID
+Group immediate reads for one observation, e.g. get 8;options 8;viewport. Use waits for later changes. Treat clickable containers as possible detail views and verify the result.
 iname matches a whole name ignoring case. details adds state to hits in this read.
 Append wait ms to find for a hit, gone ms for zero matches without nth. Check for QUERY even on PAUSE new_ui.
 wait visible|hidden|enabled|disabled|focused|editable|checked|unchecked ID [ms] | wait url substring [ms] | wait load [ms] | wait ms

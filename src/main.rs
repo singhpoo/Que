@@ -68,6 +68,7 @@ fn reveals_ui(n: &V, old: Option<&V>) -> bool {
     actionable(n)
         && old.is_none_or(|prev| {
             prev["role"] != n["role"]
+                || (n["action"] == true && prev["action"] != true)
                 || prev["name"] != n["name"]
                 || prev["text"] != n["text"]
                 || prev["parent"] != n["parent"]
@@ -458,6 +459,20 @@ impl Tab {
         }
         Ok(out)
     }
+    async fn observe_click(&mut self, c: &mut Pipe, reference: u64, fields: &V) -> Result<V> {
+        let read = json!({"kind":"aim","ref":reference,"verify_fields":fields});
+        let mut probe = controls::Probe::new(&read);
+        let mut out = self
+            .observe_scope(c, ReadMode::Changes, 0, None, Some(&mut probe))
+            .await?;
+        // A replacement world can supply fresh rows but cannot confirm an
+        // edit on the old page. A probe without a usable point still
+        // explicitly acknowledges the checks before normal targeting.
+        if fields.is_array() && out["answer"].is_null() && out["reason"].is_null() {
+            out["reason"] = json!("value_unconfirmed");
+        }
+        Ok(out)
+    }
     async fn observe_scope(
         &mut self,
         cdp: &mut Pipe,
@@ -500,6 +515,10 @@ impl Tab {
                     // Never carry an answer across a popup or navigation.
                     if out["reason"].is_null() || out["reason"] == "new_ui" {
                         out["answer"] = packet["answer"].take();
+                    }
+                    // No buffered result survives a popup or change of view.
+                    if out["reason"].is_null() && packet["reads"].is_array() {
+                        out["reads"] = packet["reads"].take();
                     }
                     return Ok(out);
                 }
@@ -727,7 +746,8 @@ impl Tab {
         self.cmd(c, "Input.dispatchMouseEvent", args).await?;
         Ok(())
     }
-    async fn input(&mut self, c: &mut Pipe, step: &V, checked_click: Option<&V>) -> Result<()> {
+    // False means a check was already satisfied and sent no event.
+    async fn input(&mut self, c: &mut Pipe, step: &V, checked_click: Option<&V>) -> Result<bool> {
         let kind = strfield(step, "kind")?;
         // Selecting a frame sets the reader, not the browser keyboard focus.
         // Do not type into the parent or a sibling by mistake.
@@ -744,8 +764,10 @@ impl Tab {
         {
             return Err("frame_not_focused".into());
         }
-        if controls::input(self, c, step).await? {
-            return Ok(());
+        match controls::input(self, c, step).await? {
+            controls::Input::AlreadySet => return Ok(false),
+            controls::Input::Sent => return Ok(true),
+            controls::Input::Fallback => {}
         }
         match kind {
             "upload" => workflow::upload(self, c, step).await?,
@@ -778,11 +800,11 @@ impl Tab {
                     self.mouse(c, "mouseMoved", x, y, false).await?;
                 }
                 if kind == "hover" {
-                    return Ok(());
+                    return Ok(true);
                 }
                 if kind == "wheel" {
                     self.cmd(c,"Input.dispatchMouseEvent",json!({"type":"mouseWheel","x":x,"y":y,"deltaX":step["dx"].as_f64().unwrap_or(0.),"deltaY":num(step,"dy")?})).await?;
-                    return Ok(());
+                    return Ok(true);
                 }
                 if kind == "drag" && step["ref"].is_u64() {
                     let check = self.target(c, step, kind).await?;
@@ -821,15 +843,26 @@ impl Tab {
             }
             _ => return Err("unknown input".into()),
         }
-        Ok(())
+        Ok(true)
     }
     // No sleep or additional round trip on the ordinary input path.
     // Only retry an explicitly blocked preflight on the same live reference.
-    async fn guarded_input(&mut self, c: &mut Pipe, step: &V, delay: u32) -> Result<V> {
-        let initial = match self.input(c, step, None).await {
-            Ok(()) => {
+    async fn guarded_input(
+        &mut self,
+        c: &mut Pipe,
+        step: &V,
+        delay: u32,
+        point: Option<&V>,
+    ) -> Result<V> {
+        let point = point
+            .filter(|p| step["kind"] == "click" && p["ref"].is_u64() && p["ref"] == step["ref"]);
+        let initial = match self.input(c, step, point).await {
+            Ok(sent) => {
                 let mut out = self.observe(c, false, delay).await?;
-                out["dispatched"] = json!(true);
+                out["dispatched"] = json!(sent);
+                if !sent {
+                    out["alreadySet"] = json!(true);
+                }
                 return Ok(out);
             }
             Err(e) if e.is::<Blocked>() => e,
@@ -852,6 +885,7 @@ impl Tab {
             .map(|facts| (target, facts))
         });
         let mut sent = false;
+        let mut already_set = false;
         let click_ref = step["ref"]
             .as_u64()
             .filter(|_| step["kind"] == "click" && self.controls.modifiers() == 0);
@@ -955,8 +989,9 @@ impl Tab {
                 None
             };
             match self.input(c, step, checked_click.as_ref()).await {
-                Ok(()) => {
-                    sent = true;
+                Ok(did_send) => {
+                    sent = did_send;
+                    already_set = !sent;
                     break self.observe(c, false, delay).await?;
                 }
                 Err(e) if e.is::<Blocked>() => cause = e.to_string(),
@@ -989,9 +1024,12 @@ impl Tab {
             out["blocker"] = blocker;
         }
         out["dispatched"] = json!(sent);
+        if already_set {
+            out["alreadySet"] = json!(true);
+        }
         Ok(out)
     }
-    async fn request(&mut self, c: &mut Pipe, q: &V) -> Result<V> {
+    async fn request(&mut self, c: &mut Pipe, q: &V, point: Option<&V>) -> Result<V> {
         match strfield(q, "op")? {
             "query" => controls::query(self, c, &q["step"]).await,
             "resize" => {
@@ -1047,6 +1085,9 @@ impl Tab {
             #[cfg(feature = "diagnostics")]
             "diagnostic" => self.eval(c, strfield(q, "expression")?, false).await,
             "observe" => {
+                if let Some(reference) = q["aim"].as_u64() {
+                    return self.observe_click(c, reference, &V::Null).await;
+                }
                 let wait = q["wait"].as_u64().unwrap_or(0).min(100) as u32;
                 self.observe_scope(
                     c,
@@ -1089,8 +1130,14 @@ impl Tab {
             }
             "input" => {
                 let step = &q["step"];
-                if q["prepared"] != true || step["verify_fields"].is_array() {
-                    let mut before = self.observe_fields(c, 0, &step["verify_fields"]).await?;
+                let aim;
+                let point = if q["prepared"] != true || step["verify_fields"].is_array() {
+                    let mut before = if let Some(reference) = agent::plan::click(self, step) {
+                        self.observe_click(c, reference, &step["verify_fields"])
+                            .await?
+                    } else {
+                        self.observe_fields(c, 0, &step["verify_fields"]).await?
+                    };
                     if !before["reason"].is_null()
                         || before["revision"] != q["revision"]
                         || before["document"] != q["document"]
@@ -1098,7 +1145,11 @@ impl Tab {
                         before["dispatched"] = json!(false);
                         return Ok(before);
                     }
-                }
+                    aim = before["answer"].take();
+                    aim.is_object().then_some(&aim)
+                } else {
+                    point
+                };
                 let kind = strfield(step, "kind")?;
                 let delay = match kind {
                     "wheel" | "drag" => WAIT_FOR_SCROLL,
@@ -1114,7 +1165,7 @@ impl Tab {
                         .and_then(|id| self.view.positions.get(&id))
                         .is_some_and(|&i| self.view.rows[i]["inputType"].is_string());
                 if !temporal_fill && !matches!(kind, "select" | "date" | "choose" | "set") {
-                    return self.guarded_input(c, step, delay).await;
+                    return self.guarded_input(c, step, delay, point).await;
                 }
                 if self.frame.is_some() {
                     let mut point = self.target(c, step, "preflight").await?;
@@ -1124,23 +1175,23 @@ impl Tab {
                 let mut native_edit = false;
                 let mut sent = true;
                 {
-                    let mode = self
-                        .eval(c, &format!("surface.prepare({step})"), true)
-                        .await?;
+                    let mut prepared = self.eval(c, &format!("surface.edit({step})"), true).await?;
+                    let mode = prepared["mode"].take();
                     if mode == "ready" || mode == "calendar" {
                         native_edit = mode == "ready" && kind != "choose";
-                        if kind == "choose" || mode == "calendar" {
+                        if native_edit {
+                            issue = prepared["issue"].take();
+                        } else {
                             let mut action = step.clone();
                             action["kind"] = json!(if kind == "choose" { "fill" } else { "click" });
                             self.input(c, &action, None).await?;
+                            issue = self
+                                .eval(c, &format!("surface.semantic({step})"), true)
+                                .await?;
                         }
-                        issue = self
-                            .eval(c, &format!("surface.semantic({step})"), true)
-                            .await?;
                         // Native field validation can fail before any edit.
                         // Calendar and autocomplete already clicked or filled.
-                        if mode != "calendar"
-                            && kind != "choose"
+                        if native_edit
                             && matches!(
                                 issue.as_str(),
                                 Some(
@@ -1188,7 +1239,14 @@ impl Tab {
         }
     }
 }
-async fn dispatch(c: &mut Pipe, tabs: &mut HashMap<u64, Tab>, q: &V) -> Result<V> {
+// Only the agent's immediately preceding preflight can supply a checked
+// point. A raw protocol request cannot supply or cache its own hit test.
+async fn dispatch(
+    c: &mut Pipe,
+    tabs: &mut HashMap<u64, Tab>,
+    q: &V,
+    point: Option<&V>,
+) -> Result<V> {
     let key = q["tab"].as_u64().unwrap_or(0);
     let op = strfield(q, "op")?;
     if op == "version" {
@@ -1285,7 +1343,7 @@ async fn dispatch(c: &mut Pipe, tabs: &mut HashMap<u64, Tab>, q: &V) -> Result<V
     } else if c.has_dialog(&tab.session) {
         Err("dialog".into())
     } else {
-        tab.request(c, q).await
+        tab.request(c, q, point).await
     };
     if let Some(d) = c.dialog(&tab.session) {
         let v = &tab.view;
@@ -1348,7 +1406,7 @@ async fn run() -> Result<()> {
                         .await;
                 }
             }
-            dispatch(&mut pipe, &mut tabs, &q).await
+            dispatch(&mut pipe, &mut tabs, &q, None).await
         })
         .await;
         let stop = result.is_err();

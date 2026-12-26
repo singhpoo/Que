@@ -540,6 +540,7 @@ impl Pipe {
                 "surface.afterFrame" => "parent",
                 "surface.target" => "target",
                 "surface.wait" => "wait",
+                "surface.edit" => "edit",
                 "surface.semantic" => "semantic",
                 _ => "surface",
             },

@@ -43,6 +43,14 @@
       ' ',
     ),
   )
+  // Some design systems use a semantic container as a disclosure. Preserve
+  // its role and children. Ignore a cursor inherited from a parent link.
+  const containers = new Set(['article', 'listitem', 'group', 'region'])
+  function startsPointer(e, style) {
+    if (style.cursor !== 'pointer' || style.pointerEvents === 'none') return false
+    const parent = e.parentElement || e.getRootNode().host
+    return parent && getComputedStyle(parent).cursor !== 'pointer'
+  }
   function role(e, style) {
     const tag = e.localName
     if (
@@ -76,9 +84,7 @@
       e.tabIndex >= 0 ||
       e.getAttribute('draggable') === 'true' ||
       e.hasAttribute('onclick') ||
-      (style.cursor === 'pointer' &&
-        e.parentElement &&
-        getComputedStyle(e.parentElement).cursor !== 'pointer')
+      startsPointer(e, style)
     )
       return 'control'
     if (
@@ -334,7 +340,9 @@
           const copy = tidy(leaf ? caption ?? e.innerText : direct)
           if (copy && copy !== text) n.text = copy
         }
-        if (actions.has(r) || (['row','cell','header'].includes(r) &&
+        if (actions.has(r) ||
+            (containers.has(r) && (e.hasAttribute('onclick') || startsPointer(e, style))) ||
+            (['row','cell','header'].includes(r) &&
             (e.tabIndex >= 0 || e.hasAttribute('onclick') || style.cursor === 'pointer'))) n.action = true
         if (n.action) bounds.set(e, rect)
         if (e === active && e !== document.body) n.focus = true
@@ -469,12 +477,18 @@
     const root = e.getRootNode()
     // Check shadow hosts too. ShadowRoot.elementFromPoint alone can miss a
     // document-level overlay. Avoid nested controls in composite buttons.
+    const card = containers.has(previous.get(ref)?.role)
     function owns(px, py, alternate = false) {
       const hit = root.elementFromPoint(px, py)
       if (!hit || !e.contains(hit)) return false
       if (alternate && hit !== e) {
         const inner = hit.closest('a,button,input,select,textarea,[role=button]')
         if (inner && inner !== e && e.contains(inner)) return false
+        if (card) {
+          for (let at = hit; at && at !== e; at = at.parentElement) {
+            if (previous.get(refs.get(at))?.action || at.hasAttribute('onclick')) return false
+          }
+        }
       }
       for (let host = root.host; host; host = host.getRootNode().host) {
         if (host.getRootNode().elementFromPoint(px, py) !== host) return false
@@ -486,7 +500,7 @@
         .some(d => visible(d) && !d.contains(e)))
     if (kind === 'recheck' && otherDialog())
       return {error:'occluded', modal:true, blocker:blocker(ref)}
-    if (!owns(x,y,kind === 'recheck')) {
+    if (!owns(x,y,kind === 'recheck' || (card && kind === 'click'))) {
       // A small overlapping sibling need not block the whole button. Never
       // route around a dialog or take this path for free-form coordinates.
       if (kind !== 'click' || !e.matches('button,input[type=button],input[type=submit],a[href],[role=button]') ||
@@ -816,13 +830,22 @@
     // A frequently updated page can be dirty again by the time a separate
     // target request arrives. Resolve a *previously unsent* click in the same
     // renderer turn as the patch. Rust must accept the patch before dispatch.
-    if (step.kind === 'click' || step.kind === 'blocker' || step.kind === 'confirm') {
+    if (step.kind === 'click' || step.kind === 'blocker' || step.kind === 'confirm' || step.kind === 'aim') {
       const ref = step.ref, element = live.get(ref), box = bounds.get(element)
       const patch = await take(false, ms, null, floor)
       const failed = unconfirmed(step.verify_fields)
       if (failed != null) return {patch, failed}
       if (step.kind === 'confirm') return {patch, answer:true}
       if (step.kind === 'blocker') return {patch, answer:blocker(ref)}
+      if (step.kind === 'aim') {
+        // This is strictly read-only. Reuse the center only on a clean,
+        // fully visible, stationary target. Scrolling and recovery belong
+        // to the regular input path after the patch has been accepted.
+        if (patch || !box || box.left < 0 || box.top < 0 || box.right > innerWidth ||
+            box.bottom > innerHeight || element !== live.get(ref)) return {patch, answer:true}
+        const point = target(ref, 'recheck', true, box)
+        return point.error ? {patch, answer:true} : {patch, answer:{ref, x:point.x, y:point.y}}
+      }
       const answer = element && element === live.get(ref)
         ? target(ref, 'recheck', true, box) : {error:'stale_ref'}
       return {patch, answer}
@@ -832,6 +855,17 @@
     for (;;) {
       const patch = await take(false, delay, null, floor)
       const answer = step.condition === 'time' ? null : query(step)
+      // Only consecutive untimed reads may share this exact observation.
+      // A patch could change name resolution even if it does not pause.
+      if (step.reads && !patch && !answer?.error) {
+        const reads = []
+        for (const next of step.reads) {
+          const value = query(next)
+          reads.push(value)
+          if (value.error) break
+        }
+        return {patch, answer, reads}
+      }
       const hit = step.kind === 'find'
         ? (step.condition === 'gone' ? answer.count === 0 : answer.hits?.length)
         : answer === true
@@ -858,5 +892,5 @@
   }
   /* SEMANTICS */
   const atUrl = url => location.href === new URL(url).href
-  globalThis.surface = { read, take, wait, target, prepare, semantic, query, probe, afterFrame, fileInput, atUrl }
+  globalThis.surface = { read, take, wait, target, edit, semantic, query, probe, afterFrame, fileInput, atUrl }
 })()

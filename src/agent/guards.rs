@@ -27,7 +27,8 @@ pub(super) fn input(kind: &str) -> bool {
 pub(super) fn carry_edits(steps: &mut VecDeque<V>, step: &V, result: &V) {
     if result["edited"].is_null()
         && (!step["verify_fields"].is_array()
-            || !matches!(step["kind"].as_str(), Some("fill" | "type" | "choose")))
+            || (result["alreadySet"] != true
+                && !matches!(step["kind"].as_str(), Some("fill" | "type" | "choose"))))
     {
         return;
     }

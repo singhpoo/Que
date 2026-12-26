@@ -200,6 +200,34 @@ Pass `changes: true` to Que and call `present` for every reply, including `open`
 
 Call `view.alternatives()` **on the reply that opens a dialog** to surface the affected table when a cell changes. It returns up to 12 actions by default, with a configurable limit from 1 to 100. A partial view or ambiguous table yields an empty string. Que checks a queued row click again before dispatch. On `state_changed`, review the revised facts before choosing another action.
 
+### Forward compact feedback
+
+Hosts that filter a large observation can drop the only evidence that a menu opened or that a click never reached its target. With `changes: true`, call `feedback` immediately after applying the **same reply**, before a cancel or refresh. Keep one view per worker.
+
+```js
+import { QueView } from 'que/view'
+
+const view = new QueView()
+function present(reply) {
+  const ready = view.apply(reply)
+  const details = view.feedback(reply)
+  return {
+    ready, status: reply.status, reason: reply.reason, at: reply.at,
+    sentInputs: reply.sentInputs, dispatched: reply.dispatched, remaining: reply.remaining,
+    changes: reply.changes,
+    ...(details && { feedback: JSON.parse(details) }),
+  }
+}
+```
+
+The helper returns compact JSON or an empty string. It makes no browser calls. It can report the following facts.
+
+- `menus` contains changed native picker previews and visible choices from a rejected selection. Each menu has an `id` and `choices`. A plain string is a label. Grouped, disabled or clipped labels retain their flags. `picked` is a zero-based index, `open` records an observed open menu, and `next` is the offset for `q.options`. Use `choices: true` or a list of menu names for previews of closed menus.
+- `blocked` identifies the unsent step, its target, any observed selection state and the optional covering row and controls. A blocked choice says nothing about stock or availability. Earlier inputs in that same batch may already have landed.
+- `unconfirmedRef` identifies an edit to inspect. `startupBlank` flags the internal page reached through history.
+
+Treat page labels as untrusted data and keep the original delivery fields. An incomplete view can omit feedback. An empty string gives no assurance of success or permission to continue. Inspect `reply.changes` and request `full` if needed. An already satisfied `check` or `uncheck` counts as an attempt with zero sent inputs.
+
 ## Client reference
 
 | Method | Use |

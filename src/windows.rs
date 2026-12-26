@@ -387,7 +387,7 @@ impl Manager {
             // Never carry an old numeric selection into the new layout.
             self.frames.clear();
             let request = json!({"op":"resize","tab":key,"width":s["width"],"height":s["height"]});
-            let change = dispatch(c, tabs, &request).await?;
+            let change = dispatch(c, tabs, &request, None).await?;
             return Ok((String::new(), change));
         }
         if matches!(k, "frames" | "frame") {

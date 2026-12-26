@@ -45,6 +45,22 @@ Append `wait ms` after any `details` to wait for a hit, including the requested 
 
 Read any `QUERY` line even on `PAUSE new_ui`. A satisfied read is consumed. If a different control interrupted the wait before a match, the pending steps still include the wait. Inspect the changes before resuming. A timeout yields `effect_timeout`.
 
+### Group reads in one observation
+
+```text
+get 12;options 12;find role button name Apply details;viewport
+```
+
+Use an ID from the current document for the dropdown. The Node client returns four entries in `reply.queries` and the last entry as `reply.query`. Each native `QUERY` line is one answer.
+
+On an unchanged view, up to eight immediate `find`, `get`, `options`, `text` and `viewport` reads share a renderer call. Que abandons the remaining group on a patch. It applies the update before deciding whether to pause or continue. An unresolved name or query error stops at its original step. If an answer accompanies a pause, it belongs to the step just attempted. Inspect `at`, `queries` and `remaining` together.
+
+Waits, timed searches, inputs and context changes always separate groups. Two adjacent reads can see the same state. Use a condition such as `find role status name Ready wait 800` to wait for a later update. A long script can span many observations.
+
+On a stable, fully visible target, Que can check a click location during the revision check. A scroll, moving target, covered control, held input, partial view or child frame uses the regular targeting path. Native select, date and range edits run validation and one edit together, followed by a separate confirmation. Calendars and autocomplete can require an opening click or fill before their options exist.
+
+An interactive article, group, list item or region can have `action: true` and appear as `article clickable` or a similar label in the text view. A pointer cursor starting on the container or an explicit click attribute is a hint. Check that the expected details opened. A nested control at the center can block a card click. Select the intended control explicitly.
+
 ### Wait for a result of one click
 
 Use `fresh` when a result may already exist. Suppose panel 81 contains old delivery times and button 85 starts a new lookup. Submit a single batch.

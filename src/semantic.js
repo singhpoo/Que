@@ -131,7 +131,7 @@ let guard
 function prepare(s) {
   const e = live.get(s.ref)
   if (!visible(e)) return 'stale_ref'
-  const hit = target(s.ref, 'click')
+  const hit = target(s.ref, 'click', true)
   if (hit.error) return hit.error
   if (
     s.kind === 'choose' &&
@@ -154,6 +154,14 @@ function prepare(s) {
   }
   guard = new Set(candidates())
   return s.kind === 'date' && e.matches('.hasDatepicker') ? 'calendar' : 'ready'
+}
+// Run validation and one native edit together. Never schedule a second
+// control here. A calendar or autocomplete needs trusted browser input
+// from the driver before its menu can be examined.
+async function edit(s) {
+  const mode = prepare(s)
+  if (mode !== 'ready' || s.kind === 'choose') return {mode}
+  return {mode, issue:await semantic(s)}
 }
 async function until(find, ms = 1200) {
   const deadline = performance.now() + ms

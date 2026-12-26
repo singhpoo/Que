@@ -6,6 +6,8 @@ export class QueView {
   readonly closedLayer: boolean
   readonly rows: readonly Readonly<Row>[]
   apply(reply: Reply | Failure): boolean
+  /** Compact JSON for the just-applied reply, or '' when there is nothing to add. */
+  feedback(reply: Reply | Failure): string
   recap(limit?: number): string
   alternatives(limit?: number): string
 }

@@ -493,7 +493,13 @@ fn destination(tab: &Tab, value: &V) -> Result<V> {
     Ok(json!({"ref":row["id"]}))
 }
 
-pub(super) async fn input(tab: &mut Tab, c: &mut Pipe, s: &V) -> Result<bool> {
+pub(super) enum Input {
+    Fallback,
+    AlreadySet,
+    Sent,
+}
+
+pub(super) async fn input(tab: &mut Tab, c: &mut Pipe, s: &V) -> Result<Input> {
     let k = strfield(s, "kind")?;
     match k {
         "press" | "keydown" | "keyup" => keys(tab, c, s, k).await?,
@@ -551,7 +557,7 @@ pub(super) async fn input(tab: &mut Tab, c: &mut Pipe, s: &V) -> Result<bool> {
                 return Err("button_held".into());
             }
             if k == "click" && tab.controls.modifiers() == 0 {
-                return Ok(false);
+                return Ok(Input::Fallback);
             }
             let point = if s["ref"].is_null() {
                 s.clone()
@@ -559,7 +565,7 @@ pub(super) async fn input(tab: &mut Tab, c: &mut Pipe, s: &V) -> Result<bool> {
                 tab.target(c, s, k).await?
             };
             if point["skip"] == true {
-                return Ok(true);
+                return Ok(Input::AlreadySet);
             }
             let p = Point::read(&point)?;
             let button = if k == "rightclick" { "right" } else { "left" };
@@ -590,9 +596,9 @@ pub(super) async fn input(tab: &mut Tab, c: &mut Pipe, s: &V) -> Result<bool> {
             }
         }
         "drag" | "wheel" if tab.controls.button.is_some() => return Err("button_held".into()),
-        _ => return Ok(false),
+        _ => return Ok(Input::Fallback),
     }
-    Ok(true)
+    Ok(Input::Sent)
 }
 
 #[cfg(test)]

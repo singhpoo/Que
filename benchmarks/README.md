@@ -169,6 +169,17 @@ The [first-page check](first-page.mjs) cycles through five cases on a loopback s
 
 The [travel check](travel-forms.mjs) opens and closes a date picker, counts controls inside closed panels and selects a trip type by its visible label. Two invalid selections must leave Submit unsent. The script recovers by reading the available labels and trying the correct one. Each of six cases runs on all workers in each round. The tokenizer counts returned text after timing ends. Both reports contain binary hashes and per-worker results in `benchmarks/runs/<name>/report.json`.
 
+### Read and input scheduling
+
+Set `FRAME_HEADLESS_SHELL` to the headless shell and supply two release binaries with the same features. Use fresh run names.
+
+```sh
+node benchmarks/read-batches.mjs reads-1 80 1 /path/to/prior/que bin/que
+node benchmarks/read-batches.mjs reads-8 80 8 /path/to/prior/que bin/que
+```
+
+The [runner](read-batches.mjs) checks an isolated read, eight consecutive reads, a stationary click and three field edits followed by a read. It alternates build order after four warmups, compares the queries and reconstructed views for every worker, and checks browser press and release counts. `wallUs` spans all workers in one round. `nativeUs` and observation bytes are per worker. Trace counts include setup and warmups. The timer excludes startup, navigation, view comparison and model time.
+
 ## Optional live websites
 
 Review [the target sites](sites.py), [dynamic checks](dynamic.py) and [Playwright comparator](playwright.mjs) first. These tasks read public pages, edit unsent demo fields, inspect dialogs and interact with local demo state. They do not sign in or submit forms. Live content, bandwidth and rate limits vary.

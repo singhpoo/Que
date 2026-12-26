@@ -106,6 +106,12 @@ click Edit;expect-ui panel "Edit customer";expect-ui textbox Name enabled;expect
 
 Omit the Save declaration to test an unexpected button. Que reports `UI_MISMATCH` and holds the fill. [Test both branches](TESTING.md#test-a-predictable-screen) before trusting a new declaration.
 
+## What can run together?
+
+Send related reads in one batch, such as `get 12;options 12;find role button name Save details`. On a stable page Que answers up to eight adjacent reads in one browser call. Each result keeps its position. A change, wait, navigation or input ends the group. The agent can still inspect the [first interruption](CONTROLS.md#group-reads-in-one-observation).
+
+Writes run in order. Que can check a stationary click target while it checks the page revision. Rust still decides whether to send the mouse input. Use [separate workers](PARALLEL.md) for independent pages. If your host shortens observations, [keep delivery and dropdown details](NODE.md#forward-compact-feedback) alongside the changed rows.
+
 ## How do I connect my agent to Chromium?
 
 Start `bin/que --agent` as a persistent process. Que connects to Chromium over the Chrome DevTools Protocol. Give the model the [command vocabulary](instructions.txt). The host authorizes actions and sends one line per batch, separating commands with semicolons. Read stdout through `DONE`, `PAUSE` or `ERROR`. Return that result to the agent.

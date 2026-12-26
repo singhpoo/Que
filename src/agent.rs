@@ -4,6 +4,7 @@ mod expected;
 mod fresh;
 mod guards;
 mod metrics;
+pub(super) mod plan;
 type Tabs = HashMap<u64, Tab>;
 
 // A deliberately partial, unordered starting point for known tasks. The
@@ -412,6 +413,11 @@ fn compact(v: &V) -> String {
                     line.push(' ');
                     line.push_str(&role.escape_debug().to_string());
                 }
+                if n["action"] == true
+                    && matches!(role, "article" | "listitem" | "region" | "group")
+                {
+                    line.push_str(" clickable");
+                }
                 for (k, val) in n.as_object().unwrap() {
                     if matches!(k.as_str(), "id" | "parent" | "role" | "name" | "action")
                         || (k == "value" && val == "")
@@ -515,7 +521,7 @@ fn resolve(view: &View, step: &mut V) -> Result<()> {
 }
 async fn send(c: &mut Pipe, tabs: &mut Tabs, key: u64, mut q: V) -> Result<V> {
     q["tab"] = json!(key);
-    dispatch(c, tabs, &q).await
+    dispatch(c, tabs, &q, None).await
 }
 async fn start_tab(c: &mut Pipe, tabs: &mut Tabs, offline: bool) -> Result<V> {
     send(
@@ -752,6 +758,9 @@ impl Agent {
         } else if self.pending.is_some() && !inspection {
             return Err("paused: resume or cancel first".into());
         }
+        // Results from one renderer turn only. Do not await another command
+        // until every result in this prefix has been accounted for.
+        let mut reads = VecDeque::new();
         while reason.is_empty() && !batch.is_empty() {
             dispatched = V::Bool(false);
             let mut s = batch[0].clone();
@@ -782,9 +791,14 @@ impl Agent {
             }
             // Check for changes that arrived during the caller's decision. Input
             // still revalidates the revision immediately before dispatch.
+            let mut point = None;
             if executed == 0 && input && !resuming && tabs[&key].view.initialized && !self.need_full
             {
-                let prior = send(c, tabs, key, json!({"op":"observe"})).await?;
+                let aim = plan::click(&tabs[&key], &s);
+                let mut prior = send(c, tabs, key, json!({"op":"observe","aim":aim})).await?;
+                if aim.is_some() && prior["answer"].is_object() && prior["reason"].is_null() {
+                    point = Some(prior["answer"].take());
+                }
                 lines.record(&prior);
                 if let Some(cause) = prior["reason"].as_str()
                     && !tabs[&key].permits_remount(&s, &prior)
@@ -869,9 +883,12 @@ impl Agent {
             let previous_focus = trigger
                 .as_ref()
                 .and_then(|_| v.rows.iter().find(|row| row["focus"] == true).cloned());
-            let call = match k.as_str() {
+            let mut call = match k.as_str() {
                 "find" if s["condition"] == "fresh" => V::Null,
                 "find" | "get" | "options" | "viewport" | "text" | "wait" => {
+                    if reads.is_empty() {
+                        plan::extend(v, &batch, &mut s);
+                    }
                     json!({"op":"query","step":s})
                 }
                 "back" | "forward" | "reload" | "url" | "title" | "downloads" => {
@@ -893,8 +910,14 @@ impl Agent {
                 inputs += 1;
             }
             executed += 1;
-            let result = if s["condition"] == "fresh" {
+            let result = if let Some(answer) = reads.pop_front() {
+                debug_assert!(!input && call["op"] == "query");
+                Ok(plan::answer(answer))
+            } else if s["condition"] == "fresh" {
                 fresh::wait(c, tabs, key, &s, &mut lines).await
+            } else if point.is_some() {
+                call["tab"] = json!(key);
+                dispatch(c, tabs, &call, point.as_ref()).await
             } else {
                 send(c, tabs, key, call).await
             };
@@ -949,6 +972,10 @@ impl Agent {
                     break;
                 }
             };
+            if let Some(following) = r["reads"].as_array_mut() {
+                debug_assert!(reads.is_empty());
+                reads = std::mem::take(following).into();
+            }
             if input
                 && tabs[&key].frame.is_some()
                 && r["dispatched"] == true
@@ -1101,7 +1128,7 @@ impl Agent {
                 break;
             }
             if matches!(k.as_str(), "check" | "uncheck")
-                && r["dispatched"] == true
+                && (r["dispatched"] == true || r["alreadySet"] == true)
                 && !tabs[&key]
                     .view
                     .rows
@@ -1113,13 +1140,15 @@ impl Agent {
                     r["reason"] = json!("check_unconfirmed");
                 }
             }
-            let blocked = input && r["dispatched"] == false;
+            let blocked = input && r["dispatched"] == false && r["alreadySet"] != true;
             if r["unconfirmed"].is_u64() || r["reason"] == "value_unconfirmed" {
                 self.cancel_only = true;
                 unconfirmed = r["unconfirmed"].as_u64();
             }
             if input && r["dispatched"] == true {
                 sent_inputs += 1;
+            }
+            if input && (r["dispatched"] == true || r["alreadySet"] == true) {
                 guards::carry_edits(&mut batch, &s, &r);
             }
             dispatched = if input {

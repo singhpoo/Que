@@ -2,6 +2,25 @@
 // Never reads the browser, guesses replacement IDs, or dispatches input.
 const layers = new Set(['dialog', 'alertdialog', 'menu', 'panel', 'listbox'])
 const empty = Object.freeze([])
+// Match the reader's native picker preview. Keep flags on exceptional
+// choices, spell ordinary labels only once, and never include DOM values.
+function menu(id, options, next, open) {
+  const choices = []
+  let picked
+  for (const o of options) {
+    if (o.selected) picked = choices.length
+    const { label, group, disabled, clipped } = o
+    choices.push(group || disabled || clipped ? {label, group, disabled, clipped} : label)
+  }
+  return { id, choices, picked, next: next ?? undefined, open }
+}
+
+function targetState(row) {
+  if (!row || row.masked) return
+  const { checked, pressed, selected, disabled } = row
+  return { name: row.name.slice(0, 96), checked, pressed, selected, disabled }
+}
+
 function copyRow(row) {
   const copy = { ...row }
   if (row.choices)
@@ -122,6 +141,50 @@ export class QueView {
   // Preserve the actual observation separately, including any delivery flags.
   recap(limit = 12) {
     return this.#describe(limit)
+  }
+
+  // Optional, same-reply context for an agent whose normal projection
+  // omits picker labels and delivery details. Never dispatch or suggest an
+  // action. Keep delivery counters and the normal observation separately.
+  feedback(reply) {
+    if (reply.worker !== this.#worker || reply.id !== this.#last)
+      throw new RangeError('Apply this reply before reading feedback')
+    if (reply.status === 'ERROR' || reply.dispatched === null) return ''
+    const facts = {}
+    if (reply.startupBlank) facts.startupBlank = true
+    if (reply.unconfirmedRef !== undefined) facts.unconfirmedRef = reply.unconfirmedRef
+    if (reply.reason === 'occluded' && reply.dispatched === false) {
+      const { step, command } = reply.at ?? {}
+      const target = reply.blocker?.target ?? reply.at?.target
+      const row = this.#index.get(target)
+      facts.blocked = {
+        step, command, target, dispatched: false, observed: targetState(row),
+        blocker: reply.blocker,
+      }
+    }
+    if (this.ready) {
+      const menus = new Map()
+      for (const change of reply.changes ?? []) {
+        if (change.scope !== 'selected') continue
+        for (const { id } of change.nodes ?? change.upsert ?? empty) {
+          const n = this.#index.get(id)
+          if (n?.choices && !n.masked)
+            menus.set(id, menu(id, n.choices, n.nextChoice, n.menuOpen))
+        }
+      }
+      // A failed select can supply a fresh preview even for a closed
+      // menu without choices enabled. Ignore earlier, unrelated queries.
+      const q = reply.query
+      if (reply.at?.command === 'select' && reply.dispatched === false &&
+          ['no_match', 'ambiguous'].includes(reply.reason) && q?.options &&
+          reply.executed === reply.at.step && this.#index.has(q.id)) {
+        const n = this.#index.get(q.id)
+        if (!n.masked && (reply.at.target === q.id || reply.at.target === n.name))
+          menus.set(q.id, menu(q.id, q.options, q.next, n.menuOpen))
+      }
+      if (menus.size) facts.menus = [...menus.values()]
+    }
+    return Object.keys(facts).length ? JSON.stringify(facts) : ''
   }
 
   // Show only the affected table when a dialog accompanies a revision.
