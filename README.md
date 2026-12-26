@@ -137,6 +137,17 @@ Write one UTF-8 line to stdin per batch, separating commands with `;`. Read stdo
 4. **Decide.** For a new panel, send `resume` or `cancel`. A native dialog needs an explicit `accept` or `dismiss`. See the [interruption policy](NATIVE.md#interruption-policy) for other cases.
 5. **Verify.** Use a specific confirmation such as `expect status "Saved Taylor"`. Que checks for changes for a limited time, so delayed UI can arrive after an action returns. If the outcome of a write is uncertain, check the application before taking further action.
 
+### How a pause reaches the agent
+
+**The pause is the result of the tool call already in progress.** The model can review the changed rows without requesting a second snapshot.
+
+1. Inside Chromium, Que's [page reader](src/surface.js) uses a `MutationObserver` and event listeners to track changes to the DOM, focus and form controls.
+2. Between actions, the [Rust driver](src/main.rs) reads the changes over the Chrome DevTools Protocol. A focus change alone usually lets the batch continue. A newly visible panel or a newly enabled button can trigger `new_ui`.
+3. The [batch runner](src/agent.rs) keeps the remaining commands and the page revision in memory. It writes the changed rows and `PAUSE` to stdout. The host returns that reply to the model as the tool result.
+4. The page stays live while the model decides. On `resume`, Que reads the page again. If the revision changed, Que pauses again before sending the next input.
+
+**While idle**, Que sends no unsolicited messages to the model. If a panel appears after `DONE`, the host can request `observe` or let Que check before the next input. For a delayed control, use a targeted wait such as `find role button name Confirm wait 3000`. A change that arrives after a check can still race the next action.
+
 ### What the agent sees
 
 Que keeps an index of rendered text, roles, names and control state inside Chromium. On the example form, sending the `open` command alone returns the initial view.
@@ -175,7 +186,15 @@ Subsequent replies normally contain only changes. A `+` adds or updates a row, a
 - **Fewer model calls.** Predictable steps can finish in one call. A pause gives the model a decision point when new controls appear.
 - **Smaller observations.** The agent can read changed rows, query one field or request a cropped image without repeatedly sending the whole page to the model.
 - **Less repeated work.** The Rust process keeps the browser connection open. The [in-page reader](NATIVE.md#how-que-observes-changes) caches unchanged subtrees and checks live form values.
-- **Parallel jobs.** A pause in one worker leaves other workers free to continue. Use `bin/que --agent --workers 4` with [JSON lines](PARALLEL.md) or `from que import AsyncBrowser` in Python 3.11+. The [parallel order example](examples/parallel_orders.py) approves an order in one context and leaves it in draft in the other.
+- **Parallel jobs.** A pause in one worker leaves other workers free to continue.
+
+## Run independent workers
+
+Start `bin/que --agent --workers 4` for four independent contexts in one Chromium instance. Que supports 1–16 workers. Each worker owns its tabs, page state and held batch. Send one batch at a time per worker. Different workers can finish in any order.
+
+In [JSON lines mode](PARALLEL.md), each reply includes the worker number and request ID. In Python 3.11+, the [async client](que.py) matches each reply to its call, such as `reply = await browser.run(0, batch)`. When `reply["status"] == "PAUSE"`, inspect `text`, `dispatched` and `remaining` before sending `resume` or `cancel` to worker 0. Worker 1 can keep running throughout.
+
+The [parallel order example](examples/parallel_orders.py) opens the same form in two contexts, approves one order and leaves the other in draft.
 
 ## Run checks
 
