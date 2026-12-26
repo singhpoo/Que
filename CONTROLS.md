@@ -112,6 +112,8 @@ To choose Deluxe, send `select 8 "Deluxe"` and verify the resulting state. Selec
 
 If Que finds the control but cannot match one enabled choice, `PAUSE no_match` or `PAUSE ambiguous` can include a `QUERY` with up to eight current labels. No input was sent for that selection. Read `options` again if the list is incomplete, then `cancel` the pending batch before sending a corrected selection. If the field itself is ambiguous, locate a unique ID first.
 
+The [offline flight form](examples/flight-form.mjs) shows a rejected `select` and a rejected date edit in a queued batch. Check `sentInputs` for the whole batch and `dispatched` for the paused action. A rejection on a later step does not undo earlier inputs. For a native date field, use `fill ID YYYY-MM-DD` with a known date. Verify the value on the same row before sending a dependent click.
+
 - `options` returns labels in display order for a native single-select. It omits hidden options, hidden groups and internal option values. A named group adds `group`. Absent `selected` and `disabled` flags mean false. Custom menus that expose rendered ARIA options still use `find role option`.
 - Each reply contains at most 20 choices. If `next` is a number, pass it back in `options 8 from 20` using the actual returned number. More results exist when `next` is non-null. Restart from the beginning if the list changes.
 - Use `options 8 contains "del"` for a case-insensitive substring in the label. Repeat that filter on subsequent pages. Labels longer than 240 UTF-16 code units have `clipped` set. Group names are limited to 120. Never select by a clipped prefix.

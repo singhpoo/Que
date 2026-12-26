@@ -100,13 +100,24 @@ Check for exactly one matching panel and an empty Name field before resuming. Th
 
 ## Test a delayed result
 
-Put an old choice inside the same panel as the new choices. Use [a scoped fresh wait](CONTROLS.md#wait-for-a-result-of-one-click) and assert the returned identities. Repeat with an unrelated button that opens before the results. Expect one sent click and a pending wait. Verify independently that no later action ran. On a timeout, resume the read once and check that the trigger still ran exactly once. The [runnable tests](test/result.test.mjs) also cover price changes, redirects, disabled controls and duplicate receipts.
+Put an old choice inside the same panel as the new choices. Use [a scoped fresh wait](CONTROLS.md#wait-for-a-result-of-one-click) and assert the returned identities. Repeat with an unrelated button that opens before the results. Expect one sent click and a pending wait. Verify independently that no later action ran. On a timeout, resume the read once and check that the trigger still ran exactly once. From a source checkout, run the [additional tests](https://github.com/singhpoo/Que/blob/main/test/result.test.mjs) for price changes, redirects, disabled controls and duplicate receipts.
 
 ```sh
 node --test --test-concurrency=1 test/result.test.mjs
 ```
 
-To compare native Que and Playwright Rust with the same observation checkpoints, use the [local benchmark instructions](benchmarks/rust/README.md).
+To compare native Que and Playwright Rust with the same observation checkpoints, use the [benchmark instructions in the source repository](https://github.com/singhpoo/Que/blob/main/benchmarks/rust/README.md).
+
+### Recover from rejected form edits
+
+The native archive includes two examples that work offline with Node.js 20 or later.
+
+```sh
+node examples/appointments.mjs
+node examples/flight-form.mjs
+```
+
+The [appointment test](examples/appointments.mjs) catches an option list changing in place. The [flight test](examples/flight-form.mjs) intentionally tries a site’s internal code and a non-ISO date. Each rejection should leave two pending commands and zero delivered inputs. After canceling those batches, the example verifies the requested label and date, then checks that the local preview ran exactly once. It uses interactive mode because strict mode records an expected rejection as a test failure.
 
 ## Test a predictable screen
 

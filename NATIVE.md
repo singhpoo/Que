@@ -212,3 +212,10 @@ Set `BROWSER_TRACE` to a new writable file path for local CDP tracing. Each CSV 
 ## Build and test from source
 
 Use a stable Rust toolchain supporting edition 2024. Run `sh build.sh --locked` to build the regular executable and `cargo test --locked` for parser tests. The offline integration tests use Python's standard library only as a caller. Run `python3 test/native.py -v`. Run `sh pack-native.sh --offline` with dependencies already cached for a local archive. The benchmark has a separate diagnostics build. Do not distribute that build.
+
+From a source checkout, check the archive before handing it to another agent. The check reads the tar file without extracting it, matches shipped clients and examples against the checkout, and verifies the local file links in each included guide.
+
+```sh
+archive=$(sh pack-native.sh --offline)
+python3 test/check_archive.py "$archive"
+```

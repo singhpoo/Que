@@ -46,6 +46,8 @@ For a known booking workflow, pass `{ changes: true, choices: ['Service', 'Slot'
 
 In the [offline appointment example](examples/appointments.mjs), `view.rows` exposes `row.choices` as read-only option records. The next enabled label can appear in a `new_ui` change on an existing reference. If `row.nextChoice !== undefined`, use `q.options(worker, row.id, { from: row.nextChoice })` to continue. See [preview limits and text output](CONTROLS.md#preview-dropdowns-in-the-first-view).
 
+Run `node examples/flight-form.mjs` to see how an agent can recover when its first proposal fails. The [flight form](examples/flight-form.mjs) starts with previews off. When a selection pauses, forward `reply.query` along with the reason and the changed rows. The example checks the control ID, available labels, completeness and delivery status before dropping the old batch. It uses an exact requested label and an ISO date, then verifies both fields before previewing the result.
+
 Read the labels before choosing one. The query leaves focus and selection alone. For a native single-select named Service, the following helper checks for exactly one available match.
 
 ```js
