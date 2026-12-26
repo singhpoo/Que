@@ -43,6 +43,12 @@ another action. The `downloads` command also works during a pause.
 
 Native Chromium reloads check the main document's loader before dispatch. Que waits up to 10 seconds for a newer main-frame commit with a different loader and its matching `load` event. A dialog can interrupt the wait. A child frame, a previous document, or another worker finishing cannot satisfy it. A competing top-level navigation can still win. Page load alone does not prove an application has hydrated or saved a change.
 
+### When a page redirects Back or Forward
+
+A page can change history in a `popstate` handler, even while keeping the same document. After sending `back` or `forward` once, Que checks the destination. If Chromium temporarily reports an inactive page while switching renderers, Que can retry the status read. It never resends the move. When Que observes a different entry or a replaced destination, it returns the current view and pauses with `navigation`, even for a standalone move.
+
+Inspect the snapshot and `url`, then `cancel` if the destination changed. A page can still navigate after the reply. After `outcome_unknown`, check `full` and `url` before deciding what to do. Sending another `back` can skip the page you wanted.
+
 Prefer a standalone history command. When `reload;click Save` pauses with `navigation`, verify the destination and the record first. The click remains pending. Use `cancel` and obtain fresh references when the document changed. Resume only if the proposed operation is still appropriate. When `open URL` has a later input in its batch, Que checks the final URL against the requested destination. A redirect holds that input for review. Standalone opens can follow redirects normally. URL equality alone cannot establish the identity of a record.
 
 Use `quit` to close Chromium cleanly and allow profile data to flush. Run

@@ -78,6 +78,24 @@ class Workflow(unittest.TestCase):
             send("forward")
             self.assertIn("#done", send("url"))
 
+    def test_history_retries_only_post_move_inactive_reads(self):
+        peer = ROOT / "test/fixtures/history_peer.py"
+        payload = "".join(json.dumps({"op": op}) + "\n"
+                          for op in ["open", "back", "version", "close"])
+        for mode, moves, reads in [
+            ("inactive", 1, 3), ("other", 1, 2), ("command", 1, 1), ("before", 0, 1),
+        ]:
+            with self.subTest(mode=mode):
+                env = {k: v for k, v in os.environ.items() if not k.startswith("BROWSER_")}
+                env["QUE_TEST_HISTORY"] = mode
+                with Popen([BINARY, peer], text=True, stdin=PIPE, stdout=PIPE, env=env) as proc:
+                    output, _ = proc.communicate(payload, timeout=5)
+                    self.assertEqual(proc.returncode, 0)
+                opened, back, counts = map(json.loads, output.splitlines())
+                self.assertIn("result", opened)
+                self.assertIn("result" if mode == "inactive" else "error", back)
+                self.assertEqual(counts["result"], {"moves": moves, "reads": reads})
+
     def test_persistent_and_disposable_profiles(self):
         url = self.page("Prefs", """<output id=msg></output>
           <script>msg.textContent=localStorage.pref || "unset";

@@ -901,6 +901,7 @@ impl Agent {
             }
             if matches!(k.as_str(), "open" | "back" | "forward" | "reload") && r["reason"].is_null()
             {
+                let diverted = r["history_changed"] == true;
                 self.need_full = true;
                 r = send(
                     c,
@@ -913,10 +914,11 @@ impl Agent {
                     batch.remove(1);
                 }
                 if r["reason"].is_null()
-                    && batch
-                        .iter()
-                        .skip(1)
-                        .any(|s| guards::input(s["kind"].as_str().unwrap_or_default()))
+                    && (diverted
+                        || batch
+                            .iter()
+                            .skip(1)
+                            .any(|s| guards::input(s["kind"].as_str().unwrap_or_default())))
                 {
                     // A history command names no destination. A newer loader
                     // can belong to a competing navigation. For an explicit

@@ -38,6 +38,9 @@ struct Navigation {
     frame: String,
     loader: String,
     generation: u64,
+    // Includes same-document history changes. Keep loader generation
+    // independent so a fragment change can never complete a reload.
+    history_revision: u64,
     dom: bool,
     loaded: bool,
 }
@@ -203,8 +206,17 @@ impl Registry {
                         frame: id.to_owned(),
                         loader: loader.to_owned(),
                         generation: nav.generation + 1,
+                        history_revision: nav.history_revision + 1,
                         ..Default::default()
                     };
+                    events.changed.notify_waiters();
+                }
+            }
+            "Page.navigatedWithinDocument" => {
+                if let Some(nav) = events.navigation.get_mut(s)
+                    && msg["params"]["frameId"] == nav.frame
+                {
+                    nav.history_revision += 1;
                     events.changed.notify_waiters();
                 }
             }
@@ -428,6 +440,26 @@ impl Pipe {
             .map_or(0, |n| n.generation)
     }
 
+    pub fn history_state(&self, session: &str) -> (u64, bool) {
+        self.inbox
+            .borrow()
+            .navigation
+            .get(session)
+            .map_or((0, false), |n| (n.history_revision, n.loaded))
+    }
+
+    // A navigation or its load may have arrived during a browser command.
+    // Wake early on those events. Keep a bounded fallback for restored
+    // documents, child-only entries and engines with no lifecycle stream.
+    pub async fn wait_history(&self, session: &str, state: (u64, bool), loading: bool) {
+        if self.history_state(session) != state {
+            return;
+        }
+        let changed = self.inbox.borrow().changed.clone();
+        let delay = if loading && !state.1 { 100 } else { 10 };
+        let _ = tokio::time::timeout(Duration::from_millis(delay), changed.notified()).await;
+    }
+
     // The event can arrive before the command replies. Read the retained
     // state first, then await a notification on the same local event loop.
     pub async fn ready(&self, s: &str, frame: &str, before: u64, goal: Load<'_>) -> Result<()> {
@@ -599,6 +631,21 @@ mod tests {
                 &Load::Reload { previous: "old" },
             )
         };
+        assert!(!ready());
+        let same = |frame: &str| json!({"frameId":frame,"navigationType":"historyApi"});
+        let revision = inbox.borrow().navigation["active"].history_revision;
+        event("active", "Page.navigatedWithinDocument", same("child"));
+        event("other", "Page.navigatedWithinDocument", same("root"));
+        assert_eq!(
+            inbox.borrow().navigation["active"].history_revision,
+            revision
+        );
+        event("active", "Page.navigatedWithinDocument", same("root"));
+        assert_eq!(
+            inbox.borrow().navigation["active"].history_revision,
+            revision + 1
+        );
+        assert_eq!(inbox.borrow().navigation["active"].generation, before);
         assert!(!ready());
         event("active", "Page.frameNavigated", commit("old"));
         event("active", "Page.lifecycleEvent", load("root", "old"));

@@ -210,8 +210,8 @@ async fn reload(tab: &Tab, c: &mut Pipe) -> Result<V> {
     Ok(json!({}))
 }
 
-// History entries can be same-document, and the portable bridge has no
-// lifecycle stream. Keep the existing checks for those paths.
+// History entries can be same-document. A popstate handler can send the
+// browser somewhere else before we even receive the command reply.
 async fn history(tab: &Tab, c: &mut Pipe, op: &str) -> Result<V> {
     let mut entry = None;
     let mut old_loader = V::Null;
@@ -221,24 +221,52 @@ async fn history(tab: &Tab, c: &mut Pipe, op: &str) -> Result<V> {
                 .clone();
         tab.cmd(c, "Page.reload", json!({})).await?;
     } else {
-        let history = tab.cmd(c, "Page.getNavigationHistory", json!({})).await?;
+        let mut history = tab.cmd(c, "Page.getNavigationHistory", json!({})).await?;
         let i = history["currentIndex"].as_i64().ok_or("no_history")?;
         let j = i + if op == "back" { -1 } else { 1 };
         let index = usize::try_from(j).map_err(|_| "no_history")?;
         let id = history["entries"][index]["id"]
             .as_i64()
             .ok_or("no_history")?;
-        entry = Some(id);
+        let before = c.history_state(&tab.session);
+        entry = Some((id, history["entries"][index]["url"].take(), before.0));
         tab.cmd(c, "Page.navigateToHistoryEntry", json!({"entryId":id}))
             .await?;
+        // Avoid querying an inactive target in the middle of a renderer
+        // swap. Keep a short fallback for history entries in child frames.
+        c.wait_history(&tab.session, before, false).await;
     }
-    // Do not mistake the readyState of the old document for a completed load.
+    // A page can immediately push another entry, jump forward again, or
+    // replace the requested URL in place. Surface that page for review.
+    // A child frame, another worker, or an old readyState is insufficient.
     let start = Instant::now();
+    let mut races = 0;
     loop {
-        let changed = if let Some(id) = entry {
-            let nav = tab.cmd(c, "Page.getNavigationHistory", json!({})).await?;
-            let i = nav["currentIndex"].as_u64().unwrap_or(0) as usize;
-            nav["entries"][i]["id"] == id
+        let state = c.history_state(&tab.session);
+        let mut diverted = false;
+        let changed = if let Some((id, url, before)) = &entry {
+            // During a renderer swap the target can be briefly inactive.
+            // Retry only this read on the same attached session, never the
+            // history action. A real detach or a dialog still stops us.
+            let nav = match tab.cmd(c, "Page.getNavigationHistory", json!({})).await {
+                Err(e)
+                    if e.to_string().contains("Not attached to an active page")
+                        && c.owns_live_session(&tab.session)
+                        && !c.has_dialog(&tab.session)
+                        && start.elapsed() < Duration::from_secs(10) =>
+                {
+                    c.wait_history(&tab.session, state, false).await;
+                    continue;
+                }
+                read => read?,
+            };
+            let i = nav["currentIndex"]
+                .as_u64()
+                .ok_or("invalid history index")? as usize;
+            let current = &nav["entries"][i];
+            let arrived = current["id"] == *id;
+            diverted = !arrived || (url.is_string() && current["url"] != *url);
+            arrived || (state.0 != *before && current["id"].is_number())
         } else {
             tab.cmd(c, "Page.getFrameTree", json!({})).await?["frameTree"]["frame"]["loaderId"]
                 != old_loader
@@ -250,7 +278,20 @@ async fn history(tab: &Tab, c: &mut Pipe, op: &str) -> Result<V> {
                 .unwrap_or_default()
                 == true
         {
-            return Ok(json!({}));
+            // A navigation crossed the read. Recheck immediately, with a
+            // limit for pages that continually rewrite their own URL.
+            if state.0 != c.history_state(&tab.session).0 {
+                races += 1;
+                if races <= 2 {
+                    continue;
+                }
+                diverted = true;
+            }
+            return Ok(if diverted {
+                json!({"history_changed": true})
+            } else {
+                json!({})
+            });
         }
         if c.has_dialog(&tab.session) {
             return Err("dialog".into());
@@ -258,7 +299,7 @@ async fn history(tab: &Tab, c: &mut Pipe, op: &str) -> Result<V> {
         if start.elapsed() > Duration::from_secs(10) {
             return Err("history timeout".into());
         }
-        sleep(Duration::from_millis(10)).await;
+        c.wait_history(&tab.session, state, changed).await;
     }
 }
 

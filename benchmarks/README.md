@@ -58,6 +58,21 @@ node benchmarks/async.mjs compare-four all 48 4 "$base/bin/que" bin/que
 
 Choose `frames`, `reload` or `all`, then the number of paired rounds, worker count, baseline and candidate. The timer measures wall time from sending the group of commands until all its replies arrive. It excludes setup, assertions and subsequent edits. The first frame listing follows a fresh navigation. Warm samples use the median of the next five listings. Each worker enters a designated cross-site frame and verifies an edit there. Reloads verify the visit number in an `onload` marker, with or without a 76 ms image delay. The reported p95 uses nearest rank. These are scripted driver timings with no model calls.
 
+### Back and Forward under concurrency
+
+[The history benchmark](history.mjs) alternates builds on two loopback fixtures. One uses `pushState` within a document. The other moves between two pages. Each round runs Back and Forward on every worker. Use a fresh run name each time.
+
+```sh
+base=$(mktemp -d)
+git archive 0dc5b13 | tar -x -C "$base"
+(cd "$base" && sh build.sh --locked)
+sh build.sh --locked
+node benchmarks/history.mjs history-one 24 1 "$base/bin/que" bin/que
+node benchmarks/history.mjs history-four 24 4 "$base/bin/que" bin/que
+```
+
+The harness checks for exactly one navigation command per move in Chromium's command trace. An `outcome_unknown` counts as a failure even if a later read confirms the right page. The harness checks that page before proceeding and never retries the move. See `benchmarks/runs/<name>/report.json` for worker outcomes, elapsed times, read errors and binary hashes. Compare timings only for pairs where both builds completed the same work.
+
 ## Optional live websites
 
 Review [the target sites](sites.py), [dynamic checks](dynamic.py) and [Playwright comparator](playwright.mjs) first. These tasks read public pages, edit unsent demo fields, inspect dialogs and interact with local demo state. They do not sign in or submit forms. Live content, bandwidth and rate limits vary.
