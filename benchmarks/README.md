@@ -96,6 +96,8 @@ The [field benchmark](fields.mjs) edits a menu, date or range, then queues a sim
 
 Both scripts write results and binary hashes under `benchmarks/runs/<name>/report.json`. Use the [form examples](../examples/appointments.mjs) to try the menu workflow in a single session.
 
+The [matched appointment test](rust/README.md#dynamic-appointment-menus) runs the same decisions with Que and Playwright Rust. It includes a dropdown replaced after selection, a closed rescheduling panel, a confirmation dialog and two read-only tasks.
+
 ### First page and travel forms
 
 Compare the previous release with `2cf22b5` or a later local build. Set `FRAME_HEADLESS_SHELL` as above. Both checks use synthetic pages with no account or booking service. Supply a fresh run name, round count, worker count, baseline and candidate.
