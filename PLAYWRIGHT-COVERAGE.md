@@ -2,6 +2,8 @@
 
 This guide maps the public Que `--agent` interface to Playwright 1.64.1 for JavaScript. The commands have their own syntax, return values and timing. See [the benchmark guide](benchmarks/README.md) for the tested workloads.
 
+For a choice between an agent, a browser driver and a test runner, see [Que, Browser Use, Playwright and playwright-rust](BROWSER-AGENT-TESTING.md#which-tool-should-i-use).
+
 ## What an agent can do today
 
 | Task | Que commands | Limits |

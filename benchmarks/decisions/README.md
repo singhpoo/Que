@@ -4,6 +4,8 @@ Give an agent a goal and a live browser. The [test applications](tasks.mjs) gene
 
 [Run the scripted fare demo](../../README.md#try-it-locally) · [Compare drivers](#run-one-matched-pair) · [See measured results](RESULTS.md)
 
+For a regression test without a model, run the [checkout cases](../../BROWSER-AGENT-TESTING.md#how-do-i-test-a-checkout-without-a-model-or-a-payment-account). They check how many orders the server recorded when the price changed or the receipt went missing.
+
 ## Run one agent evaluation
 
 From the repository root, use Node.js 22+, stable Rust and a Chromium headless shell. Choose a new session name for each run. This example uses `fare01`. The runner needs the development dependencies, even for a Que-only trial.

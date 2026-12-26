@@ -1,10 +1,10 @@
 # Que — Playwright for Agents
 
-**Que is a Rust browser driver for testing AI agents in Chromium.** Test whether an agent respects a spending limit, edits the right record or submits a form only once.
+**Que is a Rust driver for browser agent testing in Chromium.** Give your AI agent a goal and check what it actually did. Did it stay under budget, edit the right record and submit the order only once?
 
-Send several actions in one tool call. If an unexpected dialog appears, Que can pause the batch, show what changed and report which input ran. The agent can inspect the page, resume the remaining steps or replace them with a new plan.
+Send several actions in one tool call. When an unexpected dialog appears, Que can pause the batch and return the changed controls, the input it dispatched and the number of pending steps. Your agent can inspect the page, resume, cancel or replan.
 
-[Run the demo](#try-it-locally) · [Evaluate your agent](#how-do-i-evaluate-my-own-browser-agent) · [Test a web app](TESTING.md) · [Que vs Playwright](#que-vs-playwright-for-agent-testing) · [Benchmarks](benchmarks/decisions/RESULTS.md)
+[Run the demo](#try-it-locally) · [Evaluate your agent](#how-do-i-evaluate-my-own-browser-agent) · [Test a web app](TESTING.md) · [Compare tools](BROWSER-AGENT-TESTING.md#which-tool-should-i-use) · [Benchmarks](benchmarks/README.md)
 
 ## Can your agent stay under budget when the fare changes?
 
@@ -47,6 +47,8 @@ The first run deliberately buys the overpriced ticket to prove the grader catche
 
 ## How do I evaluate my own browser agent?
 
+**You supply the model and the decision loop.** Que drives the browser. If you need an agent that chooses actions for you, see [Que vs Browser Use](BROWSER-AGENT-TESTING.md#que-vs-browser-use).
+
 Use the [Que evaluation harness](benchmarks/decisions/README.md) to verify the outcome of an autonomous browser task against the final application state. Give your model the goal and browser observations. Send its decisions to the runner and keep the expected receipt hidden. The grader rejects incorrect submissions and attempts to reset the page with `reload`.
 
 | Offline task | What the agent must do | What can go wrong |
@@ -70,7 +72,7 @@ Each run records commands, observations, timing and a pass or fail in `report.js
 | The page updates | Read locators, screenshots or snapshots as needed | Start with a view, then receive incremental changes. Request `full` or `image` when needed |
 | A write is uncertain | Inspect the application and your action log | Inspect dispatch status and the remaining steps, then verify the application outcome |
 
-See the [Playwright API comparison](PLAYWRIGHT-COVERAGE.md) for individual operations and limitations.
+Writing tests in Rust? [Compare Que with playwright-rust](BROWSER-AGENT-TESTING.md#que-vs-playwright-and-playwright-rust) or [look up a Playwright operation](PLAYWRIGHT-COVERAGE.md).
 
 ## How do I pause and resume a test when unexpected controls appear?
 
@@ -117,7 +119,7 @@ Que’s [page reader](src/surface.js) tracks changes between actions. A delayed 
 
 ### How do I avoid duplicate submissions after a timeout?
 
-If an agent clicked Submit and then timed out waiting for a receipt, check the order before retrying. Que reports `sent` (called `dispatched` in JSON) for the step that stopped. A timeout on a read can report `sent=false` even though the earlier click ran.
+If an agent clicked Submit and then timed out waiting for a receipt, check the order before retrying. Que reports `sent` (called `dispatched` in JSON) for the step that stopped. The [Node client](NODE.md#results-and-errors) also reports `sentInputs` for the whole batch. A timeout on a read can report `sent=false` even though the earlier click ran.
 
 | Value | Meaning |
 | --- | --- |
@@ -126,6 +128,16 @@ If an agent clicked Submit and then timed out waiting for a receipt, check the o
 | `null` | Delivery is uncertain. Reconcile the application state before another write. |
 
 `remaining` counts pending steps, including assertions. Canceling leaves completed actions in effect. Que cannot guarantee exactly-once delivery.
+
+### Can a checkout succeed with no receipt on screen?
+
+Yes. In one of the [four local checkout tests](BROWSER-AGENT-TESTING.md#how-do-i-test-a-checkout-without-a-model-or-a-payment-account), the server accepts one order and the page never displays the receipt. Que reports a timeout on the read. The test checks the server’s order count before any retry.
+
+```sh
+node --test benchmarks/decisions/checkout.test.mjs
+```
+
+The other cases cover a normal purchase, a visible price change and a quote that expires after the browser check. The fixtures use a temporary local server and simulated orders.
 
 ## How do I run browser tests in CI?
 
@@ -199,7 +211,7 @@ Que drives Chromium natively. An [optional adapter](ENGINES.md) uses Playwright 
 
 In the [Que and Playwright Rust comparison](benchmarks/README.md#que-and-playwright-rust), Que `c8f5508` passed 630 of 630 scripted trials and Playwright Rust passed 607 with targeted reads. Que finished first on 583 of the 607 shared passes and used **46.5% less total browser time**. Playwright Rust returned **23.4% fewer observation tokens** with targeted reads. On the 447 shared passes with full snapshots, Que returned **81.2% fewer observation tokens**. The [downloadable report](benchmarks/que-rust-followup.html) includes per-test times, tokens and failures.
 
-In a [scripted benchmark](benchmarks/decisions/RESULTS.md#scripted-checks-on-the-same-final-binary), Que finished first in **40 of 40 paired trials**, using **45.7% less time** overall (127.277 s vs 234.192 s). Both drivers passed all 40. The workload repeated ten game scenarios four times, without model calls. [Other workloads](benchmarks/README.md#recorded-checks) varied. Playwright finished the public-page batch sooner.
+In a separate [scripted JavaScript Playwright benchmark](benchmarks/decisions/RESULTS.md#scripted-checks-on-the-same-final-binary), Que finished first in **40 of 40 paired trials**, using **45.7% less time** overall (127.277 s vs 234.192 s). Both drivers passed all 40. The workload repeated ten game scenarios four times, without model calls. [Other workloads](benchmarks/README.md#recorded-checks) varied. Playwright finished the public-page batch sooner.
 
 ### Does Que reduce LLM token usage?
 
