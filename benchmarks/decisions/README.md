@@ -62,6 +62,37 @@ Choose `dispatch`, `fares` or `alerts`. The runner does not start a model or use
 
 The input grammar is deliberately small. It does not expose navigation, selectors, JavaScript execution or a shell through the driver. The file mailbox is a transport for trusted local test operators. It is not a security boundary. Sessions expire after ten idle minutes. Keep the browser running until the operator sends `finish`.
 
+## Share a browser agent evaluation
+
+You can [report a trial on GitHub](https://github.com/singhpoo/Que/issues/new?template=agent-evaluation.yml) whether the agent passed or failed. Identify who chose the actions. The [fare demo](fare-demo.mjs) uses a fixed script. An autonomous trial gives the model only the goal, instructions and observations.
+
+For a completed session, run this from the repository root. Replace `fare01` with your session name. The command prints counts and a grade without copying commands, page text or the actual receipt.
+
+```sh
+node --input-type=module - benchmarks/runs/decisions-fare01/report.json <<'JS'
+import { readFileSync } from 'node:fs'
+const r = JSON.parse(readFileSync(process.argv[2], 'utf8'))
+if (!r.turns.at(-1)?.terminal || typeof r.passed !== 'boolean') {
+  throw new Error('Incomplete session. Report it separately.')
+}
+const observations = r.turns.slice(0, -1)
+console.log({
+  task: r.task,
+  driver: r.engine,
+  passed: r.passed,
+  decisions: observations.filter(t => t.request !== 'start').length,
+  browserTokens: observations.reduce((sum, t) => sum + t.observationTokens, 0),
+  elapsedMs: r.elapsedMs,
+  budgetExceeded: r.budgetExceeded,
+  buildChanged: r.buildChanged,
+})
+JS
+```
+
+Report all attempts, including failures. Include the Que commit from `git rev-parse HEAD` at the time of the run, model and reasoning setting, browser version, driver options and whether the final receipt matched. Separate results by setup. Browser tokens include the opening view. Report model usage from the model host separately.
+
+Review the summary before posting. Keep raw reports, session identifiers, prompts and screenshots private.
+
 ## Measurement boundaries
 
 Use the default zero pause window for the baseline. For a separate timing experiment set `QUE_PAUSE_WINDOW_MS=100` before starting a Que session. The report records the selected value. Use new sessions for both engines and keep the results separate from the original comparison.

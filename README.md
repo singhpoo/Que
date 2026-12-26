@@ -55,7 +55,9 @@ Use the [Que evaluation harness](benchmarks/decisions/README.md) to verify the o
 | `dispatch` | Reschedule the right parcel for the earliest free locker and disable SMS | Changes a similar record or sends a notification |
 | `alerts` | Change notification rules in North staging only | Changes production or submits twice |
 
-Each run records commands, observations, timing and a pass or fail in `report.json`. [Run one agent evaluation](benchmarks/decisions/README.md#run-one-agent-evaluation) or [compare Que and Playwright on the same task](benchmarks/decisions/README.md#run-one-matched-pair).
+Each run records commands, observations, timing and a pass or fail in `report.json`.
+
+[Run one evaluation](benchmarks/decisions/README.md#run-one-agent-evaluation) · [Compare Que and Playwright](benchmarks/decisions/README.md#run-one-matched-pair) · [Share a result](benchmarks/decisions/README.md#share-a-browser-agent-evaluation)
 
 ## Que vs Playwright for agent testing
 

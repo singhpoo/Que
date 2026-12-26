@@ -1,0 +1,42 @@
+name: Browser agent evaluation
+description: Share a reproducible Que trial, including failures and unexpected outcomes.
+title: "[Evaluation] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Follow the [evaluation guide](https://github.com/singhpoo/Que/blob/main/benchmarks/decisions/README.md#share-a-browser-agent-evaluation) to prepare a summary. This issue is public. Leave out raw reports, session IDs, prompts, screenshots, credentials and customer data.
+  - type: dropdown
+    id: operator
+    attributes:
+      label: Who chose the actions?
+      options:
+        - AI agent
+        - Fixed script
+        - Human operator
+        - Mixed or assisted
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Model and test setup
+      description: Include the Que commit, OS, browser version, driver options, and model and reasoning setting if applicable. Describe any help the agent received.
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: Task and outcomes
+      description: Include attempts, passes, failures, decisions and final receipt checks. Count incomplete runs separately. Label any browser tokens and model tokens separately.
+      placeholder: Paste the summary from the guide or provide equivalent counts for your own fixture.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How can someone reproduce this?
+      description: Describe the goal, what the application did and any differences from the published protocol. Link a public reproduction if available.
+    validations:
+      required: true
