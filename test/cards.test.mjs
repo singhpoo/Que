@@ -6,6 +6,55 @@ import { QueView } from 'que/view'
 const config = { offline: true, changes: true }
 const page = body => 'data:text/html;charset=utf-8,' + encodeURIComponent(body)
 
+test('a detailed text read keeps each card name and the exact displayed copy on one reference', async () => {
+  await withQue(config, async q => {
+    const opened = await q.open(0, page(`
+      <button onclick="offers.prepend(offers.lastElementChild)">Sort</button>
+      <button onclick="first.replaceWith(first.cloneNode(true))">Replace</button>
+      <main id=offers>
+        <div role=article id=first aria-label="Day pass $24"><pre>$48 total
+2 people</pre><span hidden>private</span></div>
+        <div role=article aria-label="Day pass $31"><pre>$62 total
+2 people</pre></div>
+      </main>`))
+    const [a, b] = opened.changes[0].nodes.filter(n => n.role === 'article')
+    await q.done(0, 'click Sort')
+    const r = await q.done(0, `text ${b.id} details;text ${a.id} details;text ${a.id}`)
+    assert.equal(r.sentInputs, 0)
+    assert.equal(r.executed, 3)
+    assert.deepEqual(r.queries, [
+      { id: b.id, role: 'article', name: 'Day pass $31', text: '$62 total\n2 people' },
+      { id: a.id, role: 'article', name: 'Day pass $24', text: '$48 total\n2 people' },
+      { text: '$48 total\n2 people' },
+    ])
+    assert.doesNotMatch(r.text, /private/)
+    const changed = await q.run(0, 'click Replace')
+    if (changed.status === 'PAUSE') await q.done(0, 'cancel')
+    const old = await q.run(0, `text ${a.id} details;click Sort`)
+    assert.equal(old.reason, 'stale_ref')
+    assert.equal(old.sentInputs, 0)
+    assert.equal(old.queries.length, 0)
+    await q.done(0, 'cancel')
+  })
+})
+
+test('a detailed text read while paused preserves delivery boundaries', async () => {
+  await withQue(config, async q => {
+    await q.open(0, page(`<button onclick="panel.hidden=false">Review</button>
+      <aside id=panel hidden aria-label="Notice"><p>Plan adjusted</p><button>Commit</button></aside>`))
+    const first = await q.run(0, 'click Review;click Commit')
+    assert.equal(first.reason, 'new_ui')
+    const read = await q.run(0, 'text Notice details')
+    assert.equal(read.reason, 'held')
+    assert.equal(read.sentInputs, 0)
+    assert.equal(read.remaining, 1)
+    assert.equal(read.query.name, 'Notice')
+    assert.equal(read.query.role, 'panel')
+    assert.match(read.query.text, /Plan adjusted/)
+    await q.done(0, 'cancel')
+  })
+})
+
 test('expandable cards expose a click ID without losing their role, order or child prices', async () => {
   await withQue(config, async q => {
     const cards = ['Morning','Evening'].map((label, i) =>

@@ -178,7 +178,12 @@ export interface Metrics {
   observationTokens?: number
 }
 
-export type Query = Matches | Control | SelectChoices | Viewport | { text: string }
+/** `text REF details` pairs the indexed name and rendered text of the same element. */
+export interface TextDetails extends Hit {
+  text: string
+}
+
+export type Query = Matches | Control | SelectChoices | Viewport | { text: string } | TextDetails
 
 interface Packet {
   worker: number

@@ -733,13 +733,17 @@
     }
     if (s.kind === 'text') {
       const e = live.get(s.ref)
-      if (!previous.has(s.ref) || !e?.isConnected || !visible(e)) return {error: 'stale_ref'}
+      const row = previous.get(s.ref)
+      if (!row || !e?.isConnected || !visible(e)) return {error: 'stale_ref'}
       // Return rendered copy, never an input's value. JSON keeps arbitrary
       // line breaks, quotes and command-looking strings inside one response.
-      if (e.matches('input,textarea,select') || typeof e.innerText !== 'string')
-        return {error: 'not_text'}
+      if (row.masked || e.matches('input,textarea,select')) return {error: 'not_text'}
       const text = e.innerText
+      if (typeof text !== 'string') return {error: 'not_text'}
       if (text.length > 65536) return {error: 'text_too_large'}
+      // Keep the indexed name and rendered text distinct. A result can
+      // label a unit price while its visible copy shows the total.
+      if (s.details) return {id:row.id, role:row.role, name:row.name, text}
       return {text}
     }
     if (s.kind === 'get') {

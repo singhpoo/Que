@@ -62,7 +62,7 @@ click 2;fill "First name" "Taylor";click Save;expect status "Saved"
 | Command | Meaning |
 |---|---|
 | `open URL [dom] [brief\|viewport\|outline]` | Navigate and return the initial snapshot. Must be first. Quote URLs with semicolons. Native Chromium waits for load by default. Use `dom` to stop at DOMContentLoaded, then wait for the specific UI you need. Choose at most one presentation mode. |
-| `text ref` | Return rendered innerText as a single JSON-encoded `QUERY {"text":"..."}` line. Preserves visible whitespace. Excludes form values and rejects input, textarea and select targets. The limit is 65,536 UTF-16 code units. |
+| `text ref [details]` | Return rendered innerText as a single JSON-encoded `QUERY {"text":"..."}` line. Use [`details`](CONTROLS.md#read-a-label-and-its-displayed-text-together) to add the same row's `id`, `role` and indexed `name`. Preserves visible whitespace. Excludes form values and rejects input, textarea and select targets. The limit is 65,536 UTF-16 code units. |
 | `observe` | Return outstanding changes. The first read and recovery after navigation return a snapshot. |
 | `full` | Request a whole-page index again. Oversized documents fall back to the viewport. |
 | `viewport` | Read the selected document’s viewport size, scroll offsets, content dimensions and device pixel ratio as a `QUERY`. |

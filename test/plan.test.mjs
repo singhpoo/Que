@@ -61,6 +61,8 @@ test('the first failed read leaves its suffix held at the exact step', async () 
     // reached the renderer counts as executed even if the control is gone.
     for (const [bad, reason, left] of [
       ['options Save', 'unsupported_control', 2],
+      ['text Plan details', 'not_text', 2],
+      ['text 8888 details', 'stale_ref', 2],
       ['get absent', 'stale_ref', 3],
       ['get 8888', 'stale_ref', 2],
     ]) {

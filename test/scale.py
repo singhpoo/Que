@@ -34,6 +34,13 @@ class Scale(unittest.TestCase):
         value = self.run_batch('text Details')
         self.assertIn('Order 12', value)
         self.assertNotIn('hiddenvalue', value)
+        value = self.run_batch('text Details details')
+        self.assertIn('Order 12', value)
+        self.assertNotIn('hiddenvalue', value)
+        value = self.run_batch('text Secret details')
+        self.assertIn('PAUSE not_text', value)
+        self.assertNotIn('hiddenvalue', value)
+        self.run_batch('cancel')
         value = self.run_batch('text Secret')
         self.assertIn('PAUSE not_text', value)
         self.assertNotIn('hiddenvalue', value)
@@ -74,6 +81,8 @@ class Scale(unittest.TestCase):
             <script>source.textContent='A'.repeat(65537)</script>""")
         ref = re.search(r'(\d+):AAA', view)[1]
         self.assertIn('PAUSE text_too_large', self.run_batch('text ' + ref))
+        self.run_batch('cancel')
+        self.assertIn('PAUSE text_too_large', self.run_batch('text ' + ref + ' details'))
 
     def test_viewport_margin_and_full_reset(self):
         self.start()

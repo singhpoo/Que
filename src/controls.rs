@@ -57,6 +57,9 @@ pub(super) fn command(w: &[V]) -> Result<Option<V>> {
             | "selecttext",
             [r],
         ) => json!({"kind":k,"ref":r}),
+        ("text", [r, details]) if details == "details" => {
+            json!({"kind":k,"ref":r,"details":true})
+        }
         ("drag", [src, dst]) => json!({"kind":k,"ref":src,"to":dst}),
         ("viewport", []) => json!({"kind":k}),
         ("resize", [w, h]) => resize(w, h)?,

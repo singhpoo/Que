@@ -96,6 +96,18 @@ Use `text ref` to read rendered text from a single row with line breaks and spac
 
 `get ref` reports the current row plus `enabled`, `editable`, `visible`, `focused`, checked state where applicable, and `box` with x, y, width and height in viewport CSS pixels. Password values stay masked. A visible row may be outside the viewport or behind an overlay. Actions still hit-test the target. The `find`, `get`, `options` and `text` queries can be used while a batch is held.
 
+### Read a label and its displayed text together
+
+An offer can have an accessible name with a unit price and display a total for several people. Use `text ID details` to keep both on one reference in one read. For example, `text 42 details` could return this query.
+
+```text
+QUERY {"id":42,"name":"Day pass $24","role":"article","text":"$48 total\n2 people"}
+```
+
+`name` is the compact indexed name from the current observation. `text` preserves rendered line breaks. Neither field explains the other. Check the units on the page before comparing amounts. Hidden content and form values are excluded from the rendered text. The same limits and errors as `text ID` apply.
+
+To compare offers, send `text 42 details;text 57 details` and read `reply.queries` in order. Check the returned IDs and any pause before relying on the results. A removed reference can stop the group. If the caller already has the current name and only needs the displayed copy, plain `text ID` is shorter. Use `get ID` for control state or geometry.
+
 ### Measure a responsive layout
 
 ```text
