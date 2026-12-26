@@ -123,6 +123,7 @@ export class Que {
     strict = false,
     changes = false,
     compactTables = false,
+    compactResults = false,
     choices,
     feedback = true,
     pauseWindowMs = 0,
@@ -133,6 +134,7 @@ export class Que {
       throw new RangeError('Expected 1–16 workers')
     if (!chromium) throw new TypeError('Set CHROMIUM_PATH or pass chromium')
     if (typeof compactTables !== 'boolean') throw new TypeError('Expected compactTables to be a boolean')
+    if (typeof compactResults !== 'boolean') throw new TypeError('Expected compactResults to be a boolean')
     if (typeof feedback !== 'boolean') throw new TypeError('Expected feedback to be a boolean')
     if (choices !== undefined && typeof choices !== 'boolean' && (!Array.isArray(choices) || !choices.length ||
         choices.length > 6 || Array.from(choices).some(name =>
@@ -150,6 +152,7 @@ export class Que {
     if (strict) args.push('--strict')
     if (changes) args.push('--changes')
     if (compactTables) args.push('--compact-tables')
+    if (compactResults) args.push('--compact-results')
     if (choices === true) args.push('--choices')
     if (choices === false) args.push('--no-choices')
     if (!feedback) args.push('--no-feedback')

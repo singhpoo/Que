@@ -137,6 +137,24 @@ Each JSON key is the existing numeric reference. `text 88` reads the last cell. 
 
 Grouping applies to runs of at least three plain cells with increasing references. It never infers missing IDs, including on multiple workers. Partial observations keep their usual format. Use the default if your parser requires a separate line for every cell. See the [workflow comparison](https://github.com/singhpoo/Que/tree/main/benchmarks/rustwright#compact-table-text).
 
+### Shorten long results and sorting updates
+
+Use `--compact-results`, `compactResults: true` in Node or `compact_results=True` in Python when the agent reads long lists of results. This changes the text transcript only. The normal `changes` array, `QueView`, click checks and pause decisions keep the exact same references. Leave this option off for parsers that expect one row per line.
+
+```text
+116 article clickable:Evening departure
+117..121@116 text=["East","19:10","West","20:20","$184 total"]
++201..210/3@198 text=["$115","one adult","tax included","nonrefundable"]
+splice-ranges [2,9,[[116,121],[201,207,3]]]
+remove-ranges [[116,121],151,[201,210,3]]
+```
+
+- The first text line gives the labels for IDs 117 through 121 under item 116. The plus sign marks an update. A step of `/3` assigns four labels to 201, 204, 207 and 210. A label is page data. Use an individual reference with `text` or `remember`.
+- For `splice-ranges`, keep the ordinary splice offset and deletion count. Expand each number in the last array as one ID and each `[first,last]` or `[first,last,step]` as an inclusive sequence. The order is significant. The example inserts nine IDs. Use the same expansion for `remove-ranges` before deleting those IDs.
+- Que groups only adjacent plain text with one parent and a verified ID sequence. Groups contain 3–32 rows with up to 4 KiB of label data. Buttons, links, state, prices with separate attributes and masked fields stay on individual lines. Irregular order and short lists can still use the normal notation.
+
+Use [the offline comparison](https://github.com/singhpoo/Que/blob/main/benchmarks/README.md#long-result-lists) to check the token counts and round trip.
+
 ### Request a single table row
 
 ```text

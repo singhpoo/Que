@@ -7,6 +7,8 @@ export interface Options {
   changes?: boolean
   /** Group plain table cells in full text views. Structured changes keep the original rows. */
   compactTables?: boolean
+  /** Group plain sibling text and runs of row IDs. Leaves structured changes untouched. */
+  compactResults?: boolean
   /** Preview up to six eligible native dropdowns by default. False hides closed previews. */
   choices?: boolean | readonly string[]
   /** Return compact structured feedback when available. Default true, independent of changes. */

@@ -4,6 +4,7 @@ open URL [dom] [brief|viewport|outline] (dom waits for DOMContentLoaded. brief s
 text ID [details] (rendered copy as QUERY JSON. details adds id, role and indexed name from the same item.)
 Before leaving a page, remember KEY ID [ID ...] saves up to 8 public text items together. Check QUERY saved. Later recall [KEY ...] for historical facts, never live refs. forget KEY or forget * to clear. Send each note command alone.
 Row cells={} and headers={} map cell IDs to labels. Use the explicit IDs. Later changes can update one cell at a time.
+If grouped, 21..27/3@10 text=[...] lists refs 21,24,27 under 10. Default step 1. In splice-ranges or remove-ranges expand [first,last,step?] inclusively. Individual IDs still work.
 observe | full | image [ID]
 viewport (selected frame size and scroll) | resize width height (send alone in main, CSS pixels 1..4096)
 click ID | hover ID | fill ID text | type text | press key

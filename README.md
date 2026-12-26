@@ -252,6 +252,8 @@ In a separate [scripted JavaScript Playwright benchmark](benchmarks/decisions/RE
 
 ### Does Que reduce LLM token usage?
 
+For long search results, set `compactResults: true` in Node, `compact_results=True` in Python or `--compact-results` on the command line. Que groups adjacent labels and shortens long lists of reordered IDs. Each item remains available through its original reference. See the [text format](NATIVE.md#shorten-long-results-and-sorting-updates) and [200-result benchmark](benchmarks/README.md#long-result-lists).
+
 Que returns changed rows after the initial view. In the [tuned five-task agent comparison](benchmarks/decisions/RESULTS.md#final-round-with-both-options), both drivers passed all five tasks. Que returned **72.2% fewer browser observation tokens** and used **5.6% fewer total model tokens**, including cached input. Que took 25 decisions and Playwright took 24.
 
 The sample used one pair per task, a 100 ms pause window and a recap after dialogs closed. The Playwright adapter returned a full accessibility snapshot after each decision. In the [earlier comparison](benchmarks/decisions/RESULTS.md#earlier-comparison-before-both-options), Que used 0.8% more total model tokens. Use Que’s [optional token counter](NATIVE.md#measure-observations) to measure browser observations and collect model usage separately from your provider.

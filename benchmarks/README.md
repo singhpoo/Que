@@ -4,6 +4,29 @@
 
 The scripted benchmarks run on a common Chromium headless shell. They measure driver behavior, task completion and observation volume. Model reasoning and generation time are outside those measurements. The separate [decision benchmark](decisions/README.md) gives an independent agent a fresh browser and an unfamiliar goal. It records the actual command and observation sequence for each driver.
 
+## Long result lists
+
+Que can send a shorter text version of repeated labels and long ID lists. Turning on [`compactResults`](../NATIVE.md#shorten-long-results-and-sorting-updates) cut **47.9%** of reply tokens on the 200-card fixture. The test expands the compact text and compares it byte for byte to the default transcript. It also compares the structured patches and checks the price and final receipt in each worker.
+
+| Workers | Workflows per format | Default tokens | Compact tokens | Reduction | Median Que ms per workflow, default / compact |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 6 | 357,076 | 178,019 | 50.1% | 108.05 / 107.41 |
+| 4 | 24 | 1,443,244 | 753,708 | 47.8% | 181.00 / 187.50 |
+| 8 | 48 | 2,891,520 | 1,508,440 | 47.8% | 266.69 / 263.53 |
+| 16 | 96 | 5,787,800 | 3,017,840 | 47.9% | 508.50 / 498.64 |
+
+Each workflow opens the list, reverses it, changes prices and terms, removes every other result, reads the full view and clicks the first remaining item's Review button. Across 174 pairs and 1,044 replies per format, all checks passed. Reversals used 80.9% fewer tokens, price updates used 35.0% fewer and the final button click used the same number. Timings varied, including a slower four-worker median.
+
+Each number in the timing column is the median sum of six native command timings for one worker. The six rounds alternate which format runs first. Concurrent workers overlap. The token counts use `o200k_base` on the compact text alone, excluding the JSON envelope and separate structured view. No model participated. Hosts that pass only filtered rows to a model would see different results.
+
+[Results by operation](published/result-lists.csv) · [Offline harness](compact-results.mjs) · [Synthetic list](../test/fixtures/result-list.mjs)
+
+Set `FRAME_HEADLESS_SHELL` to an absolute Chromium headless shell path. Use a fresh run name and a native release binary. The recorded binary SHA-256 was `71838b234deba267b4776f458b94a02dfb1bee2ed5a156bcd65de556b2ef6527`.
+
+```sh
+node benchmarks/compact-results.mjs result-lists 6 bin/que 1 4 8 16
+```
+
 ## When the offer changes but its button stays put
 
 [Run the benchmark](offer-guards.mjs) · [864 paired trials](published/offer-guards.csv) · [Earlier build](https://github.com/singhpoo/Que/commit/3f72a860012c59164b14a43ff0d9a016ac425798)

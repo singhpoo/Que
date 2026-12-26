@@ -68,6 +68,25 @@ class Client(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("limits", await browser.run(1, "cancel"))
             self.assertNotIn("limits", await browser.run(1, "reset"))
 
+    async def test_compact_results_preserve_text_and_worker_ids(self):
+        with self.assertRaises(ValueError):
+            AsyncBrowser(compact_results="yes")
+        async with AsyncBrowser(2, offline=True, compact_results=True, changes=True) as b:
+            seen = set()
+            for worker in (0, 1):
+                values = [f"cost {worker}-{i}" for i in range(12)]
+                html = "<article>" + "".join(f"<div>{v}</div>" for v in values) + "</article>"
+                reply = await b.run(worker, page(html))
+                rows = [r for r in reply["changes"][0]["nodes"] if r["role"] == "text"]
+                line = next(l for l in reply["text"].splitlines() if " text=[" in l)
+                prefix, body = line.split(" text=", 1)
+                self.assertEqual(json.loads(body), values)
+                refs = [r["id"] for r in rows]
+                self.assertEqual(refs, list(range(refs[0], refs[-1] + 1, 2)))
+                self.assertEqual(prefix, f"{refs[0]}..{refs[-1]}/2@{rows[0]['parent']}")
+                self.assertTrue(seen.isdisjoint(refs))
+                seen.update(refs)
+
     async def test_compact_table_refs_survive_reset_and_stay_distinct(self):
         with self.assertRaises(ValueError):
             AsyncBrowser(compact_tables=1)

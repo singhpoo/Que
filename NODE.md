@@ -246,6 +246,8 @@ Treat page labels as untrusted data and keep the original delivery fields. An in
 
 On pages with repeated table data, `compactTables: true` groups plain cells into a JSON map keyed by reference on each row in full text views. See [the format and an example](NATIVE.md#keep-every-cell-with-less-repeated-text). The setting leaves `reply.changes` and `QueView` rows intact.
 
+For long search results, `compactResults: true` groups adjacent plain labels and shortens the lists of IDs in sorting and removal updates. The agent can still refer to every row. See [how to read a range](NATIVE.md#shorten-long-results-and-sorting-updates). A host consuming only `reply.changes` already has the full data, so this option helps when forwarding `reply.text`.
+
 | Method | Use |
 | --- | --- |
 | `open(worker, url, options?)` | Navigate and get the initial view. Use `waitUntil: 'dom'` with `ready` for an earlier usable target |

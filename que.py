@@ -22,7 +22,8 @@ class AsyncBrowser:
 
     def __init__(self, workers=4, *, offline=False, strict=False, metrics=False, changes=False,
                  choices=_NATIVE_DEFAULT, feedback=True,
-                 compact_tables=False, pause_window_ms=0, executable=BINARY, chromium=None,
+                 compact_tables=False, compact_results=False, pause_window_ms=0,
+                 executable=BINARY, chromium=None,
                  stderr=asyncio.subprocess.DEVNULL):
         if type(workers) is not int or not 1 <= workers <= 16:
             raise ValueError("workers must be an integer from 1 to 16")
@@ -38,6 +39,10 @@ class AsyncBrowser:
             raise ValueError("compact_tables must be a bool")
         if compact_tables:
             self._cmd.append("--compact-tables")
+        if type(compact_results) is not bool:
+            raise ValueError("compact_results must be a bool")
+        if compact_results:
+            self._cmd.append("--compact-results")
         if type(feedback) is not bool:
             raise ValueError("feedback must be a bool")
         if not feedback:

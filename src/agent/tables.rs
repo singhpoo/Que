@@ -123,8 +123,14 @@ mod tests {
             json!({"nodes":nodes(),"outline":true}),
         ] {
             assert_eq!(
-                super::super::compact(&packet, true),
-                super::super::compact(&packet, false)
+                compact(
+                    &packet,
+                    TextFormat {
+                        tables: true,
+                        results: false
+                    }
+                ),
+                compact(&packet, TextFormat::default())
             );
         }
     }
