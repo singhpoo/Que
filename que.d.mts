@@ -78,6 +78,29 @@ export interface SelectChoices {
   next: number | null
 }
 
+export interface Viewport {
+  width: number
+  height: number
+  scale: number
+  scrollX: number
+  scrollY: number
+  contentWidth: number
+  contentHeight: number
+}
+
+export interface CoveringRow {
+  id: number
+  role: string
+  name: string
+  clipped?: true
+}
+
+export interface Blocker extends CoveringRow {
+  target: number
+  modal?: true
+  controls: CoveringRow[]
+}
+
 export interface FindOptions {
   role?: string
   enabled?: boolean
@@ -132,7 +155,7 @@ export interface Metrics {
   observationTokens?: number
 }
 
-export type Query = Matches | Control | SelectChoices | { text: string }
+export type Query = Matches | Control | SelectChoices | Viewport | { text: string }
 
 interface Packet {
   worker: number
@@ -156,6 +179,7 @@ export interface Reply<T = Query> extends Packet {
   text: string
   queries: T[]
   query?: T
+  blocker?: Blocker
 }
 
 export type Failure = Packet & Partial<Omit<Reply, 'status'>> & { status: 'ERROR' }
@@ -188,6 +212,8 @@ export class Que {
     from?: number
   }): Promise<Reply<SelectChoices>>
   select(worker: number, target: number | string, label: string): Promise<Reply>
+  viewport(worker: number): Promise<Reply<Viewport>>
+  resize(worker: number, width: number, height: number): Promise<Reply<Viewport>>
   set(worker: number, target: number | string, value: number | string): Promise<Reply>
   key(worker: number, key: string, command?: 'press' | 'keydown' | 'keyup'): Promise<Reply>
   find(worker: number, filters: FindOptions & { details: true }): Promise<Reply<Matches<Control>>>

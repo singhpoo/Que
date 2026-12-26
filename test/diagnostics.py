@@ -86,6 +86,22 @@ class Diagnostics(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("TEST_PORTABLE") == "1", "set TEST_PORTABLE=1 for optional engines")
 class Portable(unittest.TestCase):
+    def test_responsive_layout(self):
+        for engine in ["firefox", "webkit"]:
+            with self.subTest(engine=engine):
+                proc = run_agent([
+                    "resize 600 410",
+                    fixture("""<style>button{display:none}
+                        @media(min-width:900px){button{display:block}}</style>
+                        <h1>Plans</h1><button>Compare</button>"""),
+                    "resize 980 540", "viewport", "cancel",
+                ], engine=engine)
+                self.assertEqual(proc.returncode, 0, (proc.stdout, proc.stderr))
+                self.assertIn("PAUSE new_ui", proc.stdout)
+                self.assertIn("button:Compare", proc.stdout)
+                self.assertEqual([(v["width"], v["height"]) for v in packets("QUERY", proc.stdout)],
+                                 [(600, 410), (980, 540), (980, 540)])
+
     def test_panel_guard(self):
         for engine in ["firefox", "webkit"]:
             with self.subTest(engine=engine):

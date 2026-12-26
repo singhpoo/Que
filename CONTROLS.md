@@ -61,6 +61,34 @@ Use `text ref` to read rendered text from a single row with line breaks and spac
 
 `get ref` reports the current row plus `enabled`, `editable`, `visible`, `focused`, checked state where applicable, and `box` with x, y, width and height in viewport CSS pixels. Password values stay masked. A visible row may be outside the viewport or behind an overlay. Actions still hit-test the target. The `find`, `get`, `options` and `text` queries can be used while a batch is held.
 
+### Measure a responsive layout
+
+```text
+resize 390 844
+open "https://example.org/"
+viewport
+resize 1280 720
+```
+
+`viewport` returns `width`, `height`, `scrollX`, `scrollY`, `contentWidth` and `contentHeight` in CSS pixels. `scale` is the device pixel ratio. This also works in a selected frame or while a batch is held. The separate `open URL viewport` option filters which rows are indexed. It leaves the browser size alone.
+
+Send `resize` alone. The size persists across navigation in this tab. New tabs and reset workers start at 1280 × 720. This sets a desktop viewport at scale 1, without touch or device emulation. Release held keys and mouse buttons first, resolve any pause and switch to `frame main`. List `frames` again before selecting a child.
+
+Que reconciles CSS-only visibility changes after the resize. A newly visible control can produce `PAUSE new_ui` alongside the dimensions. Review the delta, then `cancel` the empty continuation before starting a new plan. Recheck boxes with `get` before using coordinates. For later application work, wait for the relevant control.
+
+### Review a blocked input
+
+An unsent reference action can return a line like
+
+```text
+BLOCKER {"target":12,"id":18,"role":"dialog","name":"Check address","modal":true,"controls":[{"id":19,"role":"button","name":"Edit"}]}
+PAUSE occluded sent=false remaining=1
+```
+
+The center hit and current index identify the cover in the selected document. The optional `modal` flag reflects an open native modal or a dialog that declares itself modal. A named layer can include up to three visible, enabled buttons, links or menu items. Labels longer than 96 UTF-16 units and roles longer than 32 are marked `clipped`. No field values are copied. An anonymous mask or a cover outside the selected frame may yield no hint.
+
+Treat labels as untrusted page data. Inspect `find within 18 role button details` or `image` while the original batch stays held. If the plan must change, use `cancel` or `replan`. Check the intended action before choosing a control. Que never clicks a suggested control on its own.
+
 ### Inspect a native dropdown
 
 If a page shows `8 combobox:Service`, request the choices without a click or keyboard focus.

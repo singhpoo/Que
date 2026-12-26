@@ -46,3 +46,22 @@ The earlier [Que and Playwright Rust report](que-vs-playwright-rust.html) measur
 |---|---|
 | Before | `221270b08b552fbcd8134cf4c73b623f0834ab92d36e792787bcce7d1c974f1b` |
 | After | `521d83f298b7d08c73e39c275df13d9b9e2b8c91f0333f66a521fa66ccc13f45` |
+
+## Modal and loading dialog follow-up
+
+The [interruption benchmark](interruption.mjs) used the same original binary above and a later candidate with SHA-256 `097f825c9ac39373165c844fa402a7111cc8bc2138e9fe0f4ed22d321e8b828f`. Each run used isolated Chromium headless shell 156.0.8078.4. The test alternated which binary went first over 16 rounds of four workers. The timer excludes navigation and final verification. Each worker used a separate page. Run it from the repository root with `FRAME_HEADLESS_SHELL` set.
+
+```sh
+node benchmarks/interruption.mjs covers 16 4 /path/to/original/que bin/que
+```
+
+| Scenario | Original pass | Candidate pass | Original p50 | Candidate p50 |
+|---|---:|---:|---:|---:|
+| Existing modal needs a decision | 64/64 | 64/64 | 1,017.02 ms | 90.68 ms |
+| Loading dialog clears after 180 ms | 3/64 | 64/64 | 185.66 ms | 184.98 ms |
+
+**Existing modal.** Times are the wall clock for all four safety stops in a round. The candidate was faster in 16/16 rounds. Both builds left the two queued clicks unsent. A separate explicit return and save produced exactly one save on every page. The candidate identified the layer and return button on all 64 stops, adding a median of 134 bytes to the observation. This avoids a separate inspection to identify the cover.
+
+**Loading dialog.** Both builds paused when the new dialog appeared. The harness reviewed the transition and immediately resumed. The original paused a second time with `occluded` in 61 attempts, leaving zero saves. The candidate waited for the cover to clear and saved once in all 64 attempts. This row shows per-worker driver times for successful attempts only. The original had just three successes. The small difference in those times cannot establish a speedup. The pass rates depend on exactly when the browser delivered the updates.
+
+These are scripted driver tests. They do not measure agent reasoning, model tokens or accuracy on third-party sites. The [layout regression cases](../test/layout.test.mjs) also check that a progress dialog gaining a new choice interrupts the held click.

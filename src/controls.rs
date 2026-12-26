@@ -39,6 +39,15 @@ pub(super) fn is_input(kind: &str) -> bool {
     )
 }
 
+pub(super) fn resize(w: &V, h: &V) -> Result<V> {
+    let dimension = |v: &V| {
+        v.as_u64()
+            .filter(|n| (1..=4096).contains(n))
+            .ok_or("viewport dimensions must be integers in 1..4096")
+    };
+    Ok(json!({"kind":"resize","width":dimension(w)?,"height":dimension(h)?,"scale":1}))
+}
+
 pub(super) fn command(w: &[V]) -> Result<Option<V>> {
     let k = w[0].as_str().ok_or("missing command")?;
     let a = &w[1..];
@@ -49,6 +58,8 @@ pub(super) fn command(w: &[V]) -> Result<Option<V>> {
             [r],
         ) => json!({"kind":k,"ref":r}),
         ("drag", [src, dst]) => json!({"kind":k,"ref":src,"to":dst}),
+        ("viewport", []) => json!({"kind":k}),
+        ("resize", [w, h]) => resize(w, h)?,
         ("options", [target, args @ ..]) => {
             let (filters, from) = match args {
                 [filters @ .., mode, index] if mode == "from" => (
@@ -297,6 +308,10 @@ fn modifier(key: &str) -> u32 {
     }
 }
 impl State {
+    pub(super) fn has_held_input(&self) -> bool {
+        self.button.is_some() || !self.held.is_empty()
+    }
+
     pub(super) fn modifiers(&self) -> u32 {
         self.held.iter().fold(0, |mask, key| mask | modifier(key))
     }

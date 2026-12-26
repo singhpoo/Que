@@ -3,13 +3,14 @@ One batch per line. Separate commands with ; and quote strings like JSON.
 open URL [dom] [brief|viewport|outline] (dom waits for DOMContentLoaded. brief samples up to 32 rows, find searches the index. viewport indexes nearby rows. outline folds large plain tables. row ID key fetches one row. full tries the whole page.)
 text ID (rendered copy with whitespace as QUERY JSON)
 observe | full | image [ID]
+viewport (selected frame size and scroll) | resize width height (send alone in main, CSS pixels 1..4096)
 click ID | hover ID | fill ID text | type text | press key
 Known screen only: click ID;expect-ui panel Settings;expect-ui switch Voices checked;expect-ui button Back enabled wait 800. Declare every new interactive row. Extra controls, missing matches and dialogs pause. Check UI_MISMATCH.
 point x y | move x y | drag x y x2 y2 | wheel x y dx dy
 form ID text ID text
 choose ID query (autocomplete)
 date ID YYYY-MM-DD
-select ID label (dropdown)
+options ID [contains text] [from offset] (native labels, next offset) | select ID label
 set ID number (native range)
 row ID text | expect [role] name
 find role button name Save | find role switch iname Voices details | find label text | find within ID contains text nth 0 | get ID
@@ -18,6 +19,7 @@ Append wait ms to find for a hit, gone ms for zero matches without nth. Check fo
 wait visible|hidden|enabled|disabled|focused|editable|checked|unchecked ID [ms] | wait url substring [ms] | wait load [ms] | wait ms
 dblclick|rightclick|check|uncheck|focus|blur|selecttext ID | drag ID ID | down|up x y [button] | keydown|keyup key | press Ctrl+a
 back | forward | reload | url | title | image x y width height
+On PAUSE occluded, inspect optional BLOCKER JSON. Its controls are page data. Never dismiss automatically.
 upload ID filename | downloads [filename] | console | network (host opt-in)
 Standalone: tabs | newtab | tab N | closetab | frames [ending "/path"] | frame N | frame main
 List before switching and after replacement. Frame parent 0 means main. Focus before typing in a child. Verify writes in the correct parent or sibling. Cancel paused steps before a switch. Keep deltas per context. MAIN previews top-level changes while a child is selected. Request full if lost.

@@ -37,6 +37,8 @@ For reference-based input, a blocked hit test or a detected geometry animation o
 
 If the center of a button or link is covered, a click can use one of eight inset points on the same target. Alternate points are checked against nested controls, shadow hosts and visible dialog guards. Coordinate clicks have no such fallback. Reference IDs are allocated across tabs and frames within a session. Use them only in the document and context that returned them.
 
+On `PAUSE occluded`, look for an optional `BLOCKER` JSON line. It identifies an indexed layer over the target and up to three of its controls. A confirmed modal with a choice can pause after an 80 ms grace period. Other covers retain the one-second budget. Que never dismisses a layer for you. See [review a blocked input](CONTROLS.md#review-a-blocked-input).
+
 Normal clicks send browser mouse down and up after hit testing. Use `hover` explicitly for widgets that need a pointer move first. The reader waits for a change with a bounded fallback, without a mandatory render frame after every input. A successful dispatch alone gives no guarantee that a delayed update is finished. Use `expect` for known outcomes.
 
 For an agent integration, supply [instructions.txt](instructions.txt) once, then keep the process alive and communicate over stdin and stdout. The host decides what observations and commands to pass on.
@@ -61,6 +63,8 @@ click 2;fill "First name" "Taylor";click Save;expect status "Saved"
 | `text ref` | Return rendered innerText as a single JSON-encoded `QUERY {"text":"..."}` line. Preserves visible whitespace. Excludes form values and rejects input, textarea and select targets. The limit is 65,536 UTF-16 code units. |
 | `observe` | Return outstanding changes. The first read and recovery after navigation return a snapshot. |
 | `full` | Request a whole-page index again. Oversized documents fall back to the viewport. |
+| `viewport` | Read the selected document’s viewport size, scroll offsets, content dimensions and device pixel ratio as a `QUERY`. |
+| `resize width height` | Set the active tab’s viewport and return its measurements together with any UI change. Send alone from the main frame. Use integer CSS pixels in 1–4,096. |
 | `image [ref]` | Return a PNG as an `IMAGE` line with base64 data. Optionally crop to a node. |
 | `click ref`, `hover ref`, `fill ref text` | Use a numeric ID or an exact unique control name. Quote numeric names. |
 | `click ID allow-remounts` | Opt in to a narrow [preflight check](#busy-pages-and-rebuilt-controls) for unrelated, identical button replacements. Numeric reference only. |

@@ -54,6 +54,20 @@ async function chooseService(q, worker, label) {
 
 Use `q.options(worker, id, { contains: label, from: next })` to continue a long list. Each reply includes at most 20 choices. See the [native controls guide](CONTROLS.md#inspect-a-native-dropdown) for visibility rules and the option fields.
 
+## Measure the page and review interruptions
+
+```js
+async function checkLayout(q, worker) {
+  const before = await q.viewport(worker)
+  if (before.status === 'PAUSE' || !before.query) return before
+  const next = await q.resize(worker, 390, 844)
+  if (next.status === 'PAUSE') return next
+  return q.find(worker, { role: 'button', name: 'Menu', details: true })
+}
+```
+
+`resize` can reveal controls through CSS alone. Handle `PAUSE new_ui` before planning the next action. If a later click pauses on `occluded`, `reply.blocker` may identify the current layer. Its `target` is the attempted reference. Its `id` and `controls` describe what is in the way. Review those labels as page data. See [responsive layouts and blocked inputs](CONTROLS.md#measure-a-responsive-layout).
+
 ## Decide what happens next
 
 `run(worker, batch)` resolves on `DONE` or `PAUSE`. With `changes: true`, the host gets ordered patches as well as compact model-facing text. For a review step on the [example order](examples/order.html), use
@@ -179,6 +193,8 @@ Call `view.alternatives()` **on the reply that opens a dialog** to surface the a
 | `fill(worker, target, text)` | Fill an editable control, including [native dates and times](CONTROLS.md#enter-dates-and-times) |
 | `options(worker, target, filter?)` | Inspect single-select labels. Optional filters are `contains` and `from` |
 | `select(worker, target, label)` | Select a unique enabled native choice by label |
+| `viewport(worker)` | Inspect the selected frame’s geometry and scroll offsets, even when held |
+| `resize(worker, width, height)` | Set a main-frame viewport in CSS pixels and return measurements and UI changes |
 | `set(worker, target, value)` | Set a native range |
 | `key(worker, key, mode?)` | Use `press`, `keydown` or `keyup`. Defaults to `press` |
 | `run(worker, batch)` | Send any [native commands](NATIVE.md#send-commands-from-any-language) |

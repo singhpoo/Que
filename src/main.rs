@@ -325,21 +325,27 @@ impl Tab {
                         .is_some_and(|rows| rows.iter().any(|n| id(n) == r))
             })
     }
+    async fn set_viewport(&self, c: &Pipe, dimensions: &V) -> Result<V> {
+        c.send(&self.session, "Emulation.setDeviceMetricsOverride",
+            json!({"width":dimensions["width"],"height":dimensions["height"],"deviceScaleFactor":dimensions["scale"],"mobile":false})).await
+    }
+
     // Only independent initialization commands run concurrently. No agent
     // input starts until every prerequisite has succeeded.
     async fn setup(&self, c: &Pipe, dimensions: &V, offline: bool) -> Result<()> {
         let s = &self.session;
         tokio::try_join!(
             async {
-                c.send(s,"Page.enable",json!({})).await?;
+                c.send(s, "Page.enable", json!({})).await?;
                 if std::env::var_os("BROWSER_PORTABLE_ENGINE").is_none() {
-                    c.send(s,"Page.setLifecycleEventsEnabled",json!({"enabled":true})).await?;
+                    c.send(s, "Page.setLifecycleEventsEnabled", json!({"enabled":true}))
+                        .await?;
                 }
                 Result::Ok(())
             },
-            c.send(s,"Runtime.enable",json!({})),
-            diagnostics::attach(c,s,offline),
-            c.send(s,"Emulation.setDeviceMetricsOverride",json!({"width":dimensions["width"],"height":dimensions["height"],"deviceScaleFactor":dimensions["scale"],"mobile":false}))
+            c.send(s, "Runtime.enable", json!({})),
+            diagnostics::attach(c, s, offline),
+            self.set_viewport(c, dimensions)
         )?;
         Ok(())
     }
@@ -739,6 +745,10 @@ impl Tab {
         };
         let mut cause = initial.to_string();
         let start = Instant::now();
+        let limit = Duration::from_secs(1);
+        let mut check_cover = Duration::from_millis(80);
+        let mut blocker = V::Null;
+        let mut waiting_on_modal = false;
         let mut old = self.view.clone();
         let row = step["ref"].as_u64().and_then(|target| {
             matches!(
@@ -758,8 +768,19 @@ impl Tab {
             // and hit test. Only join them after an explicitly blocked click.
             // The renderer never dispatches input and cannot waive new_ui.
             let recheck = click_ref.filter(|_| cause == "state_changed");
+            let occluded = cause == "occluded" && step["ref"].is_u64();
+            let inspect = occluded && start.elapsed() >= check_cover;
             let mut update = if recheck.is_some() {
                 let mut probe = controls::Probe::new(step);
+                let delay = if waiting_on_modal { 16 } else { 0 };
+                self.observe_scope(c, ReadMode::Changes, delay, None, Some(&mut probe))
+                    .await?
+            } else if inspect {
+                // Check once after a short grace period, then only on timeout.
+                // Read the cover and the delta in the same renderer turn.
+                check_cover = limit;
+                let read = json!({"kind":"blocker","ref":step["ref"]});
+                let mut probe = controls::Probe::new(&read);
                 self.observe_scope(c, ReadMode::Changes, 0, None, Some(&mut probe))
                     .await?
             } else {
@@ -778,18 +799,44 @@ impl Tab {
                 update["reason"] = json!("state_changed");
                 break update;
             }
-            if start.elapsed() >= Duration::from_millis(1000) {
+            let timeout = start.elapsed() >= limit;
+            if timeout && occluded && !inspect {
+                // One last read, never another attempted input after the limit.
+                continue;
+            }
+            let modal = inspect
+                && update["answer"]["modal"] == true
+                && update["answer"]["controls"][0].is_object();
+            if timeout || modal {
+                if inspect {
+                    blocker = update["answer"].take();
+                } else if waiting_on_modal && update["answer"]["modal"] == true {
+                    blocker = update["answer"]["blocker"].take();
+                    cause = "occluded".to_owned();
+                }
                 update["reason"] = json!(cause);
                 break update;
             }
             let checked_click = if let Some(reference) = recheck {
                 let point = update["answer"].take();
+                waiting_on_modal = false;
                 if let Some(error) = point["error"].as_str() {
+                    if point["modal"] == true {
+                        let hint = &point["blocker"];
+                        if hint["modal"] == true && hint["controls"][0].is_null() {
+                            // A covered target can be behind a transient progress
+                            // dialog. Stay on the stricter same-turn recheck path
+                            // until all dialogs are gone, the UI changes or time runs out.
+                            waiting_on_modal = true;
+                            continue;
+                        }
+                        blocker = hint.clone();
+                        update["reason"] = json!(error);
+                        break update;
+                    }
                     // A loading mask may vanish or reveal a different control.
                     // Stay inside the original one-second preflight budget.
-                    if matches!(error, "occluded" | "target_moving" | "state_changed")
-                        && point["modal"] != true
-                    {
+                    if matches!(error, "occluded" | "target_moving" | "state_changed") {
                         cause = error.to_owned();
                         continue;
                     }
@@ -843,12 +890,26 @@ impl Tab {
             }
             out = delta;
         }
+        if blocker.is_object() {
+            out["blocker"] = blocker;
+        }
         out["dispatched"] = json!(sent);
         Ok(out)
     }
     async fn request(&mut self, c: &mut Pipe, q: &V) -> Result<V> {
         match strfield(q, "op")? {
             "query" => controls::query(self, c, &q["step"]).await,
+            "resize" => {
+                if self.frame.is_some() {
+                    return Err("switch to frame main before resizing".into());
+                }
+                if self.controls.has_held_input() {
+                    return Err("release held keys and buttons before resizing".into());
+                }
+                let size = controls::resize(&q["width"], &q["height"])?;
+                self.set_viewport(c, &size).await?;
+                controls::query(self, c, &size).await
+            }
             "back" | "forward" | "reload" | "url" | "title" | "downloads" => {
                 workflow::request(self, c, q).await
             }

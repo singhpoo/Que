@@ -198,6 +198,10 @@ export class Que {
           .map((line) => JSON.parse(line.slice(6)))
       : []
     reply.query = reply.queries.at(-1)
+    if (reply.reason === 'occluded') {
+      const line = reply.text?.split('\n').find((s) => s.startsWith('BLOCKER '))
+      if (line) reply.blocker = JSON.parse(line.slice(8))
+    }
     this.#pending.delete(reply.worker)
     if (reply.status === 'DONE' && reply.receiptCandidate && reply.sentInputs === 1 &&
         !reply.remaining && reply.query?.count === 1) {
@@ -317,6 +321,16 @@ export class Que {
 
   async select(worker, target, label) {
     return this.run(worker, 'select ' + reference(target) + ' ' + quote(label))
+  }
+
+  async viewport(worker) {
+    return this.run(worker, 'viewport')
+  }
+
+  async resize(worker, width, height) {
+    if (![width, height].every((n) => Number.isInteger(n) && n >= 1 && n <= 4096))
+      throw new RangeError('Viewport dimensions must be integers in 1..4096')
+    return this.run(worker, `resize ${width} ${height}`)
   }
 
   async set(worker, target, value) {

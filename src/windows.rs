@@ -382,6 +382,14 @@ impl Manager {
             self.next = key;
             self.active = Some(key);
         }
+        if k == "resize" {
+            // A responsive reflow can replace owners and reorder frames.
+            // Never carry an old numeric selection into the new layout.
+            self.frames.clear();
+            let request = json!({"op":"resize","tab":key,"width":s["width"],"height":s["height"]});
+            let change = dispatch(c, tabs, &request).await?;
+            return Ok((String::new(), change));
+        }
         if matches!(k, "frames" | "frame") {
             let tab = tabs.get_mut(&key).ok_or("unknown tab")?;
             if k == "frames" {

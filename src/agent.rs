@@ -76,7 +76,12 @@ fn remember(view: &mut View, result: &V) {
             }
         };
         show(&result["query"]);
-        for rows in [&result["query"]["hits"], &result["upsert"]] {
+        show(&result["blocker"]);
+        for rows in [
+            &result["query"]["hits"],
+            &result["blocker"]["controls"],
+            &result["upsert"],
+        ] {
             if let Some(rows) = rows.as_array() {
                 rows.iter().for_each(&mut show);
             }
@@ -246,7 +251,9 @@ fn parse(src: &str) -> Result<VecDeque<V>> {
             "replan" if i != 0 || steps.len() == 1 => {
                 return Err("start replan with a replacement batch".into());
             }
-            "tabs" | "tab" | "newtab" | "closetab" | "frames" | "frame" if steps.len() != 1 => {
+            "tabs" | "tab" | "newtab" | "closetab" | "frames" | "frame" | "resize"
+                if steps.len() != 1 =>
+            {
                 return Err("send context commands separately".into());
             }
             "open" | "back" | "forward" | "reload" if i != 0 => {
@@ -408,6 +415,7 @@ fn compact(v: &V) -> String {
     }
     for (k, prefix) in [
         ("query", "QUERY "),
+        ("blocker", "BLOCKER "),
         ("url", "url "),
         ("title", "title "),
         ("downloads", "downloads "),
@@ -599,6 +607,7 @@ impl Agent {
                         | "find"
                         | "get"
                         | "options"
+                        | "viewport"
                         | "text"
                         | "network"
                         | "console"
@@ -612,7 +621,7 @@ impl Agent {
         });
         let context_command = matches!(
             first,
-            "tabs" | "tab" | "closetab" | "newtab" | "frame" | "frames"
+            "tabs" | "tab" | "closetab" | "newtab" | "frame" | "frames" | "resize"
         );
         if dialog && !matches!(first, "accept" | "dismiss") {
             // The worker may have received an alert while waiting for a new
@@ -637,6 +646,7 @@ impl Agent {
             if change["nodes"].is_array() {
                 self.need_full = false;
             }
+            self.need_full |= change["refresh"].is_string();
             lines.record(&change);
             if let Some(r) = change["reason"].as_str() {
                 reason = r.to_owned();
@@ -731,8 +741,10 @@ impl Agent {
             }
             let v = &tabs[&key].view;
             let (doc, rev) = (v.doc, v.rev);
-            if !matches!(k.as_str(), "open" | "observe" | "full" | "image")
-                && (!v.initialized || self.need_full)
+            if !matches!(
+                k.as_str(),
+                "open" | "observe" | "full" | "image" | "viewport"
+            ) && (!v.initialized || self.need_full)
             {
                 reason = "full_required".into();
                 break;
@@ -799,7 +811,9 @@ impl Agent {
                 .and_then(|_| v.rows.iter().find(|row| row["focus"] == true).cloned());
             let call = match k.as_str() {
                 "find" if s["condition"] == "fresh" => V::Null,
-                "find" | "get" | "options" | "text" | "wait" => json!({"op":"query","step":s}),
+                "find" | "get" | "options" | "viewport" | "text" | "wait" => {
+                    json!({"op":"query","step":s})
+                }
                 "back" | "forward" | "reload" | "url" | "title" | "downloads" => {
                     json!({"op":k,"name":s["name"]})
                 }
@@ -1195,7 +1209,7 @@ pub(super) async fn cli() -> Result<()> {
             }
             "--help" => {
                 println!(
-                    "CHROMIUM_PATH=/path/to/chromium que --agent [--offline] [--strict] [--metrics | --tokens] [--pause-window MS] [--script FILE | --workers N [--changes]]\nOne batch per line. Separate steps with ; or use a multiline script file.\n--workers N (1..16) uses JSON lines with worker, id, batch. Add --changes for ordered row patches. Use reset between independent jobs.\n--metrics counts bytes, rows and time. --tokens adds o200k_base counts (build with --features tokens).\nopen URL [dom] [viewport|outline|brief] | observe | full | text ref | image [ref] | click ref [allow-remounts] | hover ref | fill ref text | type text | press key\npoint x y | move x y | drag x y x2 y2 | wheel x y dx dy | expect [role] name | click ref;expect-ui role name [states] [wait ms]\nform ref text ... | date ref YYYY-MM-DD | choose ref query | set ref number | select ref label | row ref text\nresume | cancel | replan;replacement | accept [text] | dismiss | quit\ntabs | newtab | tab N | closetab | frames [ending suffix] | frame N|main\nclick ref;find [within parent] role ROLE [name NAME] fresh ms\nfind filters [details] [wait ms | gone ms] | get ref | options ref [contains text] [from offset] | wait condition | down | up | dblclick | rightclick | focus | blur | check | uncheck | selecttext | keydown | keyup\nback | forward | reload | url | title | upload ref filename | downloads [filename] | image x y width height | network | console"
+                    "CHROMIUM_PATH=/path/to/chromium que --agent [--offline] [--strict] [--metrics | --tokens] [--pause-window MS] [--script FILE | --workers N [--changes]]\nOne batch per line. Separate steps with ; or use a multiline script file.\n--workers N (1..16) uses JSON lines with worker, id, batch. Add --changes for ordered row patches. Use reset between independent jobs.\n--metrics counts bytes, rows and time. --tokens adds o200k_base counts (build with --features tokens).\nopen URL [dom] [viewport|outline|brief] | observe | full | text ref | image [ref] | click ref [allow-remounts] | hover ref | fill ref text | type text | press key\npoint x y | move x y | drag x y x2 y2 | wheel x y dx dy | expect [role] name | click ref;expect-ui role name [states] [wait ms]\nform ref text ... | date ref YYYY-MM-DD | choose ref query | set ref number | select ref label | row ref text\nresume | cancel | replan;replacement | accept [text] | dismiss | quit\ntabs | newtab | tab N | closetab | frames [ending suffix] | frame N|main | viewport | resize width height\nclick ref;find [within parent] role ROLE [name NAME] fresh ms\nfind filters [details] [wait ms | gone ms] | get ref | options ref [contains text] [from offset] | wait condition | down | up | dblclick | rightclick | focus | blur | check | uncheck | selecttext | keydown | keyup\nback | forward | reload | url | title | upload ref filename | downloads [filename] | image x y width height | network | console"
                 );
                 return Ok(());
             }

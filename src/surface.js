@@ -462,7 +462,8 @@
     const otherDialog = () => [document,root].some(scope =>
       [...scope.querySelectorAll('dialog[open],[aria-modal=true],[role=dialog],[role=alertdialog]')]
         .some(d => visible(d) && !d.contains(e)))
-    if (kind === 'recheck' && otherDialog()) return {error:'occluded',modal:true}
+    if (kind === 'recheck' && otherDialog())
+      return {error:'occluded', modal:true, blocker:blocker(ref)}
     if (!owns(x,y,kind === 'recheck')) {
       // A small overlapping sibling need not block the whole button. Never
       // route around a dialog or take this path for free-form coordinates.
@@ -581,8 +582,66 @@
     }
     return {count, hits}
   }
+  // Describe the current center hit only after an input was blocked.
+  // Never scroll, assign IDs, read form values or act on the covering layer.
+  function blocker(ref) {
+    const target = live.get(ref)
+    if (!target?.isConnected || !visible(target)) return null
+    const b = target.getBoundingClientRect()
+    const left = Math.max(0, b.left), right = Math.min(innerWidth, b.right)
+    const top = Math.max(0, b.top), bottom = Math.min(innerHeight, b.bottom)
+    if (right <= left || bottom <= top) return null
+    const x = (left + right) / 2, y = (top + bottom) / 2
+    let hit = document.elementFromPoint(x, y)
+    for (let depth = 0; hit?.shadowRoot?.elementFromPoint; depth++) {
+      if (depth >= 32) return null
+      const child = hit.shadowRoot.elementFromPoint(x, y)
+      if (!child || child === hit) break
+      hit = child
+    }
+    const parent = (e) => e.assignedSlot || e.parentElement || e.getRootNode().host
+    const ancestors = new Set()
+    for (let e = target; e; e = parent(e)) ancestors.add(e)
+    let cover, panel
+    for (let e = hit; e; e = parent(e)) {
+      if (e === target) return null
+      if (ancestors.has(e)) break
+      const row = previous.get(refs.get(e))
+      if (!row || live.get(row.id) !== e || !visible(e)) continue
+      cover ??= row
+      if (!panel && ['dialog','alertdialog','panel','menu'].includes(row.role)) panel = row
+    }
+    if (!cover) return null
+    const brief = ({id, role, name}) => ({
+      id, role: role.slice(0, 32).toWellFormed(), name: name.slice(0, 96).toWellFormed(),
+      ...(name.length > 96 || role.length > 32 ? {clipped: true} : {}),
+    })
+    const controls = []
+    if (panel) {
+      for (const row of previous.values()) {
+        if (!row.action || !['button','menuitem','link'].includes(row.role)) continue
+        let owner = row.parent
+        while (owner && owner !== panel.id) owner = previous.get(owner)?.parent
+        if (owner !== panel.id) continue
+        const e = live.get(row.id)
+        if (!e?.isConnected || !visible(e) || disabled(e)) continue
+        controls.push(brief(row))
+        if (controls.length === 3) break
+      }
+    }
+    const modal = panel && ['dialog','alertdialog'].includes(panel.role) &&
+      live.get(panel.id).matches(':modal,[aria-modal=true]')
+    return { target: ref, ...brief(panel || cover), controls, ...(modal ? {modal:true} : {}) }
+  }
   function query(s) {
     if (s.kind === 'options') return selectOptions(s)
+    if (s.kind === 'viewport' || s.kind === 'resize') {
+      const root = document.scrollingElement || document.documentElement
+      return {
+        width: innerWidth, height: innerHeight, scale: devicePixelRatio,
+        scrollX, scrollY, contentWidth: root.scrollWidth, contentHeight: root.scrollHeight,
+      }
+    }
     if (s.kind === 'find') {
       const answer = find(s.filters)
       if (s.condition === 'gone' && windowed && answer.count === 0)
@@ -718,12 +777,26 @@
   // Return one coherent observation and answer in the same renderer turn.
   // The host applies the patch first and pauses before the following step.
   async function probe(step, ms, floor) {
+    if (step.kind === 'blocker') {
+      const patch = await take(false, 0, null, floor)
+      return {patch, answer: blocker(step.ref)}
+    }
+    if (step.kind === 'resize') {
+      // A media query can reveal controls without a DOM mutation. Force a
+      // layout scan after the resize event, keeping the usual delta format.
+      // Hidden tabs may throttle animation frames.
+      await new Promise(resolve => {
+        const id = requestAnimationFrame(() => { clearTimeout(timer); resolve() })
+        const timer = setTimeout(() => { cancelAnimationFrame(id); resolve() }, 80)
+      })
+      refresh = true
+    }
     // A frequently updated page can be dirty again by the time a separate
     // target request arrives. Resolve a *previously unsent* click in the same
     // renderer turn as the patch. Rust must accept the patch before dispatch.
     if (step.kind === 'click') {
       const ref = step.ref, element = live.get(ref), box = bounds.get(element)
-      const patch = await take(false, 0, null, floor)
+      const patch = await take(false, ms, null, floor)
       const answer = element && element === live.get(ref)
         ? target(ref, 'recheck', true, box) : {error:'stale_ref'}
       return {patch, answer}

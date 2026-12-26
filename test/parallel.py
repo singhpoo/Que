@@ -137,6 +137,38 @@ class Parallel(unittest.TestCase):
         self.assertEqual(reply["worker"], worker)
         return reply
 
+    def test_resize_checks_pending_input_and_invalidates_frame_numbers(self):
+        def width(r):
+            return next(json.loads(line[6:])["width"] for line in r["text"].splitlines()
+                        if line.startswith("QUERY "))
+
+        self.start(1, "--offline")
+        self.batch(0, page("""<button onclick="review.hidden=false">Show</button>
+            <button hidden id=review>Review</button>
+            <iframe width=344 height=220 srcdoc="Child"></iframe>"""))
+        for invalid in ["resize 0 20", "resize 300 4097", "resize 4.3 10",
+                        "click Show;resize 500 400", "resize 500 400;click Show"]:
+            self.batch(0, invalid, "ERROR")
+        self.assertNotIn(":Review", self.batch(0, "full")["text"])
+        for hold, release in [("keydown Shift", "keyup Shift"), ("down 500 400", "up 500 400")]:
+            self.batch(0, hold)
+            self.assertIn("release held", self.batch(0, "resize 800 600", "ERROR")["reason"])
+            self.batch(0, release)
+        self.batch(0, "frames")
+        self.batch(0, "frame 1")
+        self.assertIn("frame main", self.batch(0, "resize 800 600", "ERROR")["reason"])
+        self.batch(0, "frame main")
+        self.assertEqual(width(self.batch(0, "viewport")), 1280)
+        self.batch(0, "frames")
+        self.batch(0, "resize 950 550")
+        self.assertIn("list frames", self.batch(0, "frame 1", "ERROR")["reason"])
+        self.batch(0, "click Show;click Review", "PAUSE")
+        self.assertIn("paused", self.batch(0, "resize 800 600", "ERROR")["reason"])
+        held = self.batch(0, "viewport", "PAUSE")
+        self.assertEqual((width(held), held["remaining"], held["sentInputs"]), (950, 1, 0))
+        self.batch(0, "cancel")
+        self.assertNotEqual(self.close(), 0)
+
     def test_concurrent_frame_read_failures_clear_indexes_and_reuse_live_siblings(self):
         peer = native.ROOT / "test" / "fixtures" / "frame_peer.py"
         self.start(1, "--offline", CHROMIUM_PATH=str(peer))

@@ -12,6 +12,21 @@ export async function recap(q: Que) {
 }
 
 export async function review(q: Que) {
+  const width: number | undefined = (await q.viewport(0)).query?.width
+  const blocked = (await q.click(0, 'Review')).blocker
+  if (blocked?.modal) {
+    const choice: number | undefined = blocked.controls.at(0)?.id
+    void choice
+    // @ts-expect-error Blocking layers expose only observed labels and roles.
+    void blocked.value
+  }
+  if (width && width < 1024) {
+    const change = await q.resize(0, 1024, 720)
+    const offset: number | undefined = change.query?.scrollY
+    void offset
+  }
+  // @ts-expect-error Dimensions are integer CSS pixel counts.
+  await q.resize(0, '100%', 720)
   const ready = await q.open(0, 'about:blank', {
     waitUntil: 'dom',
     ready: { role: 'button', name: 'Check', timeoutMs: 200 },
