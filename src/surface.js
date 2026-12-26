@@ -731,6 +731,19 @@
         return {error: 'partial_view'}
       return answer
     }
+    if (s.kind === 'remember') {
+      // One synchronous renderer turn for all parts of a quote. No IDs,
+      // input values, locations or other control metadata enter the note.
+      const items = []
+      for (const ref of s.refs) {
+        const item = query({kind:'text', ref, details:true, forNote:true})
+        if (item.error) return item
+        const { role, name, text } = item
+        if (!name && !text.trim()) return {error:'not_text'}
+        items.push({role, name, text})
+      }
+      return items
+    }
     if (s.kind === 'text') {
       const e = live.get(s.ref)
       const row = previous.get(s.ref)
@@ -738,8 +751,13 @@
       // Return rendered copy, never an input's value. JSON keeps arbitrary
       // line breaks, quotes and command-looking strings inside one response.
       if (row.masked || e.matches('input,textarea,select')) return {error: 'not_text'}
+      if (s.forNote && (e.isContentEditable ||
+          e.closest('input,textarea,select,[contenteditable],[role=textbox],[role=searchbox]') ||
+          e.querySelector('input,textarea,select,[contenteditable],[role=textbox],[role=searchbox]')))
+        return {error:'not_text'}
       const text = e.innerText
       if (typeof text !== 'string') return {error: 'not_text'}
+      if (s.forNote && text.length > 8192) return {error:'note_too_large'}
       if (text.length > 65536) return {error: 'text_too_large'}
       // Keep the indexed name and rendered text distinct. A result can
       // label a unit price while its visible copy shows the total.

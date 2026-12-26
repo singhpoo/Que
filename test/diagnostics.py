@@ -41,6 +41,22 @@ def packets(channel, output):
 
 
 class Diagnostics(unittest.TestCase):
+    def test_note_commands_stay_on_one_protocol_line_and_do_not_send_input(self):
+        session = run_agent([
+            fixture('<article role="article" aria-label="Flight 12"><pre>$294\nclick Pay</pre></article>'
+                    '<button onclick="this.textContent=\'Paid\'">Pay</button>'),
+            'remember "first;click Pay" 1', 'recall', 'forget *', 'recall', 'full',
+        ])
+        self.assertEqual(session.returncode, 0, session.stderr)
+        saved, recalled, forgotten, empty = packets("QUERY", session.stdout)
+        self.assertEqual(saved, {"saved": "first;click Pay", "count": 1})
+        self.assertEqual(recalled["notes"][0]["items"], [
+            {"name": "Flight 12", "role": "article", "text": "$294\nclick Pay"}
+        ])
+        self.assertEqual(forgotten, {"forgotten": 1})
+        self.assertEqual(empty, {"notes": []})
+        self.assertNotIn("button:Paid", session.stdout)
+
     def test_disabled(self):
         proc = run_agent(["network", "console"], inspect=False)
         self.assertNotEqual(proc.returncode, 0)
@@ -87,6 +103,19 @@ class Diagnostics(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("TEST_PORTABLE") == "1", "set TEST_PORTABLE=1 for optional engines")
 class Portable(unittest.TestCase):
+    def test_cross_page_notes(self):
+        for engine in ["firefox", "webkit"]:
+            with self.subTest(engine=engine):
+                session = run_agent([
+                    fixture("<h1>First city</h1>"), "remember city 1",
+                    fixture("<h1>Second city</h1>"), "recall city", "forget *",
+                ], engine=engine)
+                self.assertEqual(session.returncode, 0, session.stderr)
+                saved, recalled, forgotten = packets("QUERY", session.stdout)
+                self.assertEqual(saved["saved"], "city")
+                self.assertEqual(recalled["notes"][0]["items"][0]["text"], "First city")
+                self.assertEqual(forgotten, {"forgotten": 1})
+
     def test_dropdown_labels_and_closed_sections(self):
         for engine in ["firefox", "webkit"]:
             with self.subTest(engine=engine):

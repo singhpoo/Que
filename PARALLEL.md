@@ -80,6 +80,8 @@ Start `bin/que --agent --workers 4 --strict`. Add `--offline` for local files an
 ```
 
 - Use a zero-based worker in the range selected by `--workers N`, where N is 1 through 16. The first request starts that worker's context.
+- Each worker owns its own [saved notes](CONTROLS.md#compare-pages-with-notes). For example, `await browser.run(w, "remember fare 42 57")` stores a pair of facts. Check `QUERY` for the save receipt. Later use `await browser.run(w, "recall fare")`. Reset the worker before changing jobs.
+- With `--changes`, `view` identifies the selected `context`, `tab`, `document` and `revision` when available. A child frame adds `frame: true`. Context IDs are local to this worker and reset with the job. Use this identity to apply deltas after switching back to a tab or frame. `closedTab` identifies a tab removed by `closetab`. Discard its cached views.
 - Supply exactly `worker`, `id` and `batch`. Use a unique unsigned integer or nonempty string of up to 128 UTF-8 bytes for `id`. Match replies by worker and ID. There is no request deduplication.
 - Use one writer and continuously drain stdout. Wait for each worker's reply before sending its next batch. An occupied worker returns `worker_busy`. Another worker may run immediately.
 - The limit is 64 KiB and 128 parsed instructions per batch. An encoded line exceeding 512 KiB, including its newline, ends the stream. Keep stderr separate.

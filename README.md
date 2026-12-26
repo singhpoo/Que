@@ -226,6 +226,12 @@ Workers include [`reply.feedback`](NODE.md#forward-compact-feedback) by default 
 
 If you build the agent’s prompt from selected rows, pass through `feedback` with the action result before requesting the next decision. The field contains evidence Que already observed. It adds no browser calls and never triggers a retry. A host that already forwards the same labels and blocker details can omit this extra field with `feedback: false`, `feedback=False` or `--no-feedback`.
 
+### How does the agent compare results across pages?
+
+Ask Que to keep the facts the task needs. For example, if row 42 contains a flight and 57 its change policy, send `remember outbound 42 57` before leaving the page. Que reads both in one browser turn and acknowledges the save. On a later page, `recall outbound` returns their labels and displayed text together. Each note identifies the original tab, view, document and revision. Old observations carry no clickable references.
+
+Run `node examples/compare-trips.mjs` to compare [two quotes for two travelers](examples/compare-trips.mjs). The example keeps each unit price separate from the total. Read [how to save and clear evidence](CONTROLS.md#compare-pages-with-notes) before using notes with sensitive pages. Que keeps only the items you explicitly request, in memory for that worker.
+
 ### Can I run browser agents in parallel?
 
 Start `bin/que --agent --workers 4` for four independent contexts in one Chromium instance. Que supports 1–16 workers. Each owns its tabs, references and pending steps. A pause in one worker leaves the others free to continue. Send one batch at a time per worker and match responses by worker and request ID. See [parallel sessions](PARALLEL.md).

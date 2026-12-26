@@ -5,6 +5,7 @@ mod feedback;
 mod fresh;
 mod guards;
 mod metrics;
+mod notes;
 pub(super) mod plan;
 mod tables;
 type Tabs = HashMap<u64, Tab>;
@@ -265,6 +266,9 @@ fn parse(src: &str) -> Result<VecDeque<V>> {
             "resume" | "cancel" | "accept" | "dismiss" if steps.len() != 1 => {
                 return Err("send control separately".into());
             }
+            "remember" | "recall" | "forget" if steps.len() != 1 => {
+                return Err("send a note command separately".into());
+            }
             _ => {}
         }
     }
@@ -289,6 +293,7 @@ fn command(w: &[V]) -> Result<V> {
         return Ok(s);
     }
     Ok(match (k, a) {
+        ("remember" | "recall" | "forget", _) => notes::command(k, a)?,
         ("network" | "console" | "tabs" | "newtab" | "closetab" | "frames", []) => {
             json!({"kind":k})
         }
@@ -517,6 +522,8 @@ struct SessionOptions {
 #[derive(Default)]
 pub(super) struct Agent {
     windows: windows::Manager,
+    notes: notes::Notes,
+    next_context: u64,
     pending: Option<(u64, u64, VecDeque<V>)>,
     need_full: bool,
     cancel_only: bool,
@@ -608,6 +615,15 @@ impl Transcript {
     }
 }
 
+fn source(tab: &Tab, key: u64) -> V {
+    let v = &tab.view;
+    let mut stamp = json!({"context":v.context,"tab":key,"document":v.doc,"revision":v.rev});
+    if tab.frame.is_some() {
+        stamp["frame"] = json!(true);
+    }
+    stamp
+}
+
 impl Agent {
     async fn preview_main(
         &mut self,
@@ -695,6 +711,7 @@ impl Agent {
         let mut unconfirmed = None;
         let mut limits = None;
         let mut receipt = None;
+        let mut closed_tab = false;
         let replacing = first == "replan";
         let resuming = first == "resume" || replacing;
         let inspection = batch.iter().all(|s| {
@@ -710,6 +727,9 @@ impl Agent {
                         | "options"
                         | "viewport"
                         | "text"
+                        | "remember"
+                        | "recall"
+                        | "forget"
                         | "network"
                         | "console"
                         | "title"
@@ -741,6 +761,7 @@ impl Agent {
                 return Err("paused: resume or cancel first".into());
             }
             let (message, change) = self.windows.run(c, tabs, key, &batch[0]).await?;
+            closed_tab = first == "closetab";
             if !message.is_empty() {
                 lines.push(message);
             }
@@ -816,6 +837,14 @@ impl Agent {
             // Keep only the requested reference, never typed values or URLs.
             location.2 = s["ref"].clone();
             let k = &location.1;
+            if matches!(k.as_str(), "recall" | "forget") {
+                // Local reads and deletion never advance a held batch, or
+                // depend on a fresh page after a navigation.
+                lines.record(&json!({"query":self.notes.local(&s)}));
+                batch.pop_front();
+                executed += 1;
+                continue;
+            }
             if matches!(k.as_str(), "network" | "console") {
                 lines.push(diagnostics::read(c, &tabs[&key].session, k).await?);
                 batch.pop_front();
@@ -929,6 +958,7 @@ impl Agent {
                 .as_ref()
                 .and_then(|_| v.rows.iter().find(|row| row["focus"] == true).cloned());
             let mut call = match k.as_str() {
+                "remember" => json!({"op":"query","step":{"kind":k,"refs":s["refs"]}}),
                 "find" if s["condition"] == "fresh" => V::Null,
                 "find" | "get" | "options" | "viewport" | "text" | "wait" => {
                     if k == "wait"
@@ -1025,6 +1055,9 @@ impl Agent {
             if let Some(following) = r["reads"].as_array_mut() {
                 debug_assert!(reads.is_empty());
                 reads = std::mem::take(following).into();
+            }
+            if k == "remember" {
+                self.notes.capture(&s, &tabs[&key], key, &mut r);
             }
             if input
                 && tabs[&key].frame.is_some()
@@ -1314,11 +1347,27 @@ impl Agent {
         {
             reply["receiptCandidate"] = candidate;
         }
+        let active = self.windows.active.unwrap_or(key);
+        let current = tabs
+            .get_mut(&active)
+            .filter(|t| t.view.initialized && !self.need_full);
+        let view = if let Some(tab) = current {
+            if tab.view.context == 0 {
+                self.next_context += 1;
+                tab.view.context = self.next_context;
+            }
+            if self.options.return_changes {
+                reply["view"] = source(tab, active);
+                if closed_tab {
+                    reply["closedTab"] = json!(key);
+                }
+            }
+            Some(&tab.view)
+        } else {
+            None
+        };
         if let Some(facts) = lines.feedback {
-            let current = tabs
-                .get(&self.windows.active.unwrap_or(key))
-                .map(|t| &t.view);
-            facts.attach(&mut reply, current.filter(|_| !self.need_full));
+            facts.attach(&mut reply, view);
         }
         Ok(reply)
     }
@@ -1408,7 +1457,7 @@ pub(super) async fn cli() -> Result<()> {
             }
             "--help" => {
                 println!(
-                    "CHROMIUM_PATH=/path/to/chromium que --agent [--offline] [--strict] [--metrics | --tokens] [--no-choices | --choices | --choices-for NAME] [--no-feedback] [--compact-tables] [--pause-window MS] [--script FILE | --workers N [--changes]]\nOne batch per line. Separate steps with ; or use a multiline script file.\n--workers N (1..16) uses JSON lines with worker, id, batch. Add --changes for ordered row patches. Use reset between independent jobs.\nNative dropdown labels are previewed by default. Use --no-choices to hide closed menus or --choices-for NAME for up to six exact names.\nWorkers include compact feedback when available. --no-feedback omits that extra field.\n--metrics counts bytes, rows and time. --tokens adds o200k_base counts (build with --features tokens).\nopen URL [dom] [viewport|outline|brief] | observe | full | text ref [details] | image [ref] | click ref [allow-remounts] | hover ref | fill ref text | type text | press key\npoint x y | move x y | drag x y x2 y2 | wheel x y dx dy | expect [role] name | click ref;expect-ui role name [states] [wait ms]\nform ref text ... | date ref YYYY-MM-DD | choose ref query | set ref number | select ref label | row ref text\nresume | cancel | replan;replacement | accept [text] | dismiss | quit\ntabs | newtab | tab N | closetab | frames [ending suffix] | frame N|main | viewport | resize width height\nclick ref;find [within parent] role ROLE [name NAME] fresh ms\nfind filters [details] [wait ms | gone ms] | get ref | options ref [contains text] [from offset] | wait condition | down | up | dblclick | rightclick | focus | blur | check | uncheck | selecttext | keydown | keyup\nback | forward | reload | url | title | upload ref filename | downloads [filename] | image x y width height | network | console"
+                    "CHROMIUM_PATH=/path/to/chromium que --agent [--offline] [--strict] [--metrics | --tokens] [--no-choices | --choices | --choices-for NAME] [--no-feedback] [--compact-tables] [--pause-window MS] [--script FILE | --workers N [--changes]]\nOne batch per line. Separate steps with ; or use a multiline script file.\n--workers N (1..16) uses JSON lines with worker, id, batch. Add --changes for ordered row patches. Use reset between independent jobs.\nNative dropdown labels are previewed by default. Use --no-choices to hide closed menus or --choices-for NAME for up to six exact names.\nWorkers include compact feedback when available. --no-feedback omits that extra field.\n--metrics counts bytes, rows and time. --tokens adds o200k_base counts (build with --features tokens).\nopen URL [dom] [viewport|outline|brief] | observe | full | text ref [details] | image [ref] | click ref [allow-remounts] | hover ref | fill ref text | type text | press key\nremember key ref [ref ...] | recall [key ...] | forget key [key ...] | forget * (send separately)\npoint x y | move x y | drag x y x2 y2 | wheel x y dx dy | expect [role] name | click ref;expect-ui role name [states] [wait ms]\nform ref text ... | date ref YYYY-MM-DD | choose ref query | set ref number | select ref label | row ref text\nresume | cancel | replan;replacement | accept [text] | dismiss | quit\ntabs | newtab | tab N | closetab | frames [ending suffix] | frame N|main | viewport | resize width height\nclick ref;find [within parent] role ROLE [name NAME] fresh ms\nfind filters [details] [wait ms | gone ms] | get ref | options ref [contains text] [from offset] | wait condition | down | up | dblclick | rightclick | focus | blur | check | uncheck | selecttext | keydown | keyup\nback | forward | reload | url | title | upload ref filename | downloads [filename] | image x y width height | network | console"
                 );
                 return Ok(());
             }

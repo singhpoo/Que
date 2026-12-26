@@ -52,6 +52,9 @@ fn after_press(e: Box<dyn std::error::Error>) -> Box<dyn std::error::Error> {
 
 #[derive(Default, Clone)]
 struct View {
+    // Worker-local identity follows the view through tab and frame swaps.
+    // Frame list positions, document numbers and revisions can all collide.
+    context: u64,
     positions: HashMap<u64, usize>,
     // Omitted at the initial brief read. While hidden, keep the exact
     // original row so only a byte-equivalent restoration can be summarized.

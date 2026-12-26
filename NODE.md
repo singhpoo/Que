@@ -176,6 +176,23 @@ Que returns the changed rows even on a match. An extra control, missing item, wr
 
 Store a known screen definition in the host. For instance, define the array once as `orderReview` and call `q.click(0, id, { expect: orderReview, wait: 800 })` only when the observed target corresponds to the expected order. The model can select a reference without repeating the definition. Keep unknown transitions subject to normal review. Check the order number and price separately before approving a write.
 
+## Compare observations across pages
+
+The native worker can retain a small group of explicitly selected facts. Run `node examples/compare-trips.mjs` for a [complete offline example](examples/compare-trips.mjs).
+
+```js
+const saved = await q.remember(0, 'outbound', flight.id, policy.id)
+if (saved.status !== 'DONE' || saved.query?.saved !== 'outbound') return saved
+await q.done(0, 'back')
+const earlier = await q.recall(0, 'outbound')
+if (earlier.status !== 'DONE' || earlier.query?.missing) return earlier
+const [quote, terms] = earlier.query.notes[0].items
+console.log(quote.name, quote.text, terms.text)
+await q.forget(0, 'outbound')
+```
+
+Check the source and amount on the page. A note keeps text, without live control IDs. `q.recall(0)` reads every note and `q.forgetAll(0)` discards them. Use `reset` between independent jobs. The [limits and privacy rules](CONTROLS.md#compare-pages-with-notes) apply even when `changes` is off.
+
 ## Keep references when a panel closes
 
 When a dialog closes, the only visible change may be a list of removed IDs. A host can remind the model which controls remain without requesting another full snapshot. Use one `QueView` per worker, initialized with the complete opening view. In a checkout, import it from `./view.mjs`. In the installed package, use `que/view`.
@@ -197,6 +214,8 @@ function present(reply) {
 Pass `changes: true` to Que and call `present` for every reply, including `open`, `cancel` and `reset`. Keep the status and dispatch fields alongside that text. The helper never sends a browser command. It lists up to 12 actions by default, with nearby table cell labels to distinguish repeated buttons. It skips masked controls and field values. Labels and table cells can still contain private text. Treat them as page data.
 
 `view.rows` holds the last observed selected view in reading order. `view.ready` indicates whether that view is complete. A partial snapshot, reset, unknown delivery or revision gap clears it. A main-page preview during frame work stays separate. If the host loses a response, discard the helper and inspect the browser before proceeding. A cached row gives no guarantee that an input is safe now. Que still checks the actual target before acting.
+
+When you switch tabs or frames, `QueView` restores the selected context's last complete rows and applies the outstanding changes. It uses `reply.view.context`, a worker-local identity that stays with the view even if frame positions change. It checks the final document and revision. The cache holds up to eight inactive views and 8,192 inactive rows, evicting the least recently used view first. If `view.apply(reply)` returns false, request `full` before using the rows. Explicit notes are separate from this cache.
 
 Call `view.alternatives()` **on the reply that opens a dialog** to surface the affected table when a cell changes. It returns up to 12 actions by default, with a configurable limit from 1 to 100. A partial view or ambiguous table yields an empty string. Que checks a queued row click again before dispatch. On `state_changed`, review the revised facts before choosing another action.
 

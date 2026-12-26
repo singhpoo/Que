@@ -31,6 +31,9 @@ function copyRow(row) {
 export class QueView {
   #worker
   #last = 0
+  #context
+  #tab
+  #saved = new Map()
   #document
   #revision
   #order = []
@@ -59,6 +62,39 @@ export class QueView {
     return false
   }
 
+  // The driver sends only the outstanding delta when returning to a tab
+  // or frame. Reuse exactly its own baseline, never a sibling with a
+  // coincidentally equal revision. Move the arrays without copying rows.
+  #select({ context, tab }, closedTab) {
+    if (closedTab !== undefined) {
+      for (const [id, saved] of this.#saved)
+        if (saved.tab === closedTab) this.#saved.delete(id)
+    }
+    if (context === this.#context && tab === this.#tab) return
+    const saved = this.#saved.get(context)
+    this.#saved.delete(context)
+    if (this.ready && this.#context !== undefined && this.#tab !== closedTab) {
+      this.#saved.set(this.#context, {
+        tab: this.#tab, document: this.#document, revision: this.#revision,
+        order: this.#order, index: this.#index,
+      })
+      let size = 0
+      for (const entry of this.#saved.values()) size += entry.index.size
+      for (const [id, entry] of this.#saved) {
+        if (this.#saved.size <= 8 && size <= 8192) break
+        size -= entry.index.size
+        this.#saved.delete(id)
+      }
+    }
+    this.#context = context
+    this.#tab = tab
+    const prior = saved?.tab === tab ? saved : undefined
+    this.#document = prior?.document
+    this.#revision = prior?.revision
+    this.#order = prior?.order ?? []
+    this.#index = prior?.index ?? new Map()
+  }
+
   // Supply every reply in order. Never join partial observations or silently
   // splice a parent preview into a child frame.
   apply(reply) {
@@ -70,10 +106,14 @@ export class QueView {
     this.#closed = false
     this.#dialog = false
     this.#changedCells.clear()
+    if (!reply.changes || reply.status === 'ERROR' || reply.dispatched === null) {
+      this.#saved.clear()
+      this.#context = this.#tab = undefined
+      return this.#clear()
+    }
+    if (reply.view) this.#select(reply.view, reply.closedTab)
+    else if (this.#context !== undefined || /^(TAB|FRAME) /u.test(reply.text ?? '')) this.#clear()
     if (
-      !reply.changes ||
-      reply.status === 'ERROR' ||
-      reply.dispatched === null ||
       (reply.reason === 'navigation' && !reply.changes.some((c) => c.scope === 'selected' && c.nodes)) ||
       ['popup', 'observation_unavailable', 'post_click_unavailable'].includes(
         reply.reason,
@@ -134,6 +174,8 @@ export class QueView {
       }
       this.#revision = c.revision
     }
+    if (reply.view && (reply.view.document !== this.#document || reply.view.revision !== this.#revision))
+      return this.#clear()
     return this.ready
   }
 

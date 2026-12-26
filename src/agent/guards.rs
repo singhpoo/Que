@@ -57,6 +57,30 @@ pub(super) fn carry_edits(steps: &mut VecDeque<V>, step: &V, result: &V) {
 }
 
 impl View {
+    // Parent indexes always decrease in the ordered index. Keep that
+    // invariant explicit when following references on partial views.
+    fn ancestors(&self, reference: u64) -> impl Iterator<Item = &V> {
+        std::iter::successors(self.positions.get(&reference).copied(), |&pos| {
+            let parent = self.rows[pos]["parent"].as_u64()?;
+            self.positions
+                .get(&parent)
+                .copied()
+                .filter(|&next| next < pos)
+        })
+        .map(|pos| &self.rows[pos])
+    }
+
+    fn item(&self, reference: u64) -> Option<&V> {
+        self.ancestors(reference)
+            .find(|n| matches!(n["role"].as_str(), Some("row" | "article" | "listitem")))
+    }
+
+    pub(super) fn related(&self, reference: u64, updated: u64) -> bool {
+        let root = self.item(reference).map_or(reference, id);
+        self.ancestors(updated).any(|n| id(n) == root)
+            || self.ancestors(root).any(|n| id(n) == updated)
+    }
+
     pub(crate) fn row_context(&self, reference: u64) -> Option<V> {
         let mut pos = *self.positions.get(&reference)?;
         while self.rows[pos]["role"] != "row" {

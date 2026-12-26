@@ -61,6 +61,14 @@ function reference(value) {
   throw new TypeError('Expected a control name or positive reference')
 }
 
+function noteKeys(keys) {
+  if (keys.length > 32 || new Set(keys).size !== keys.length || keys.some(k =>
+    typeof k !== 'string' || !k || k.trim() !== k || k === '*' || Buffer.byteLength(k) > 64 ||
+    /[\p{Cc}\p{Cs}]/u.test(k)))
+    throw new TypeError('Expected distinct note keys of 1–64 bytes')
+  return keys.map(quote)
+}
+
 function resultQuery(spec, fresh) {
   if (!spec || typeof spec !== 'object' || Array.isArray(spec))
     throw new TypeError('Expected a result condition')
@@ -320,6 +328,27 @@ export class Que {
 
   async fill(worker, target, value) {
     return this.run(worker, 'fill ' + reference(target) + ' ' + quote(value))
+  }
+
+  /** Save one group of observed public facts on this worker. No input is sent. */
+  async remember(worker, key, ...refs) {
+    if (!refs.length || refs.length > 8 || new Set(refs).size !== refs.length ||
+        refs.some(n => !Number.isSafeInteger(n) || n <= 0))
+      throw new TypeError('Expected 1–8 distinct numeric references')
+    return this.run(worker, ['remember', ...noteKeys([key]), ...refs].join(' '))
+  }
+
+  async recall(worker, ...keys) {
+    return this.run(worker, ['recall', ...noteKeys(keys)].join(' '))
+  }
+
+  async forget(worker, ...keys) {
+    if (!keys.length) throw new TypeError('Specify note keys or call forgetAll')
+    return this.run(worker, ['forget', ...noteKeys(keys)].join(' '))
+  }
+
+  async forgetAll(worker) {
+    return this.run(worker, 'forget *')
   }
 
   /** Inspect a page of native single-select choices without opening the menu. */

@@ -1,6 +1,26 @@
 import { QueError, withQue, type ExpectedUI, type Control, type Que } from 'que'
 import { QueView } from 'que/view'
 
+export async function compare(q: Que) {
+  const saved = await q.remember(0, 'flight', 3, 7)
+  const count: number | undefined = saved.query?.count
+  const source: number | undefined = saved.view?.context
+  const recalled = await q.recall(0, 'flight')
+  const item = recalled.query?.notes[0].items[0]
+  if (item) {
+    const text: string = item.text
+    // @ts-expect-error A historical observation has no current click target.
+    await q.click(0, item.id)
+    void text
+  }
+  // @ts-expect-error Remember only explicitly observed numeric references.
+  await q.remember(0, 'flight', 'Fare')
+  // @ts-expect-error Use forgetAll for deliberate clearing.
+  await q.forget(0)
+  const removed: number | undefined = (await q.forget(0, 'flight')).query?.forgotten
+  return { count, source, removed }
+}
+
 export async function recap(q: Que) {
   const view = new QueView()
   const reply = await q.run(0, 'full')

@@ -206,7 +206,24 @@ export interface TextDetails extends Hit {
   text: string
 }
 
+/** Context identity is scoped to one worker job and follows tab and frame switches. */
+export interface ViewSource {
+  context: number
+  tab: number
+  document: number
+  revision: number
+  frame?: true
+}
+/** An explicit observation from an earlier page. No live references. */
+export interface Note extends ViewSource {
+  key: string
+  items: Array<{ role: string; name: string; text: string }>
+}
+export interface Saved { saved: string; count: number }
+export interface Recalled { notes: Note[]; missing?: string[] }
+export interface Forgotten { forgotten: number; missing?: string[] }
 export type Query = Matches | Control | SelectChoices | Viewport | { text: string } | TextDetails
+  | Saved | Recalled | Forgotten
 
 interface Packet {
   worker: number
@@ -216,6 +233,8 @@ interface Packet {
   mismatch?: { reason: string; id?: number; expected?: Record<string, unknown> }
   metrics?: Metrics
   changes?: Change[]
+  view?: ViewSource
+  closedTab?: number
 }
 
 export interface Reply<T = Query> extends Packet {
@@ -251,6 +270,10 @@ export class Que {
   run(worker: number, batch: string): Promise<Reply>
   replan(worker: number, batch: string): Promise<Reply>
   done(worker: number, batch: string): Promise<Reply & { status: 'DONE' }>
+  remember(worker: number, key: string, ref: number, ...more: number[]): Promise<Reply<Saved>>
+  recall(worker: number, ...keys: string[]): Promise<Reply<Recalled>>
+  forget(worker: number, key: string, ...keys: string[]): Promise<Reply<Forgotten>>
+  forgetAll(worker: number): Promise<Reply<Forgotten>>
   verifyReceipt(action: Reply, expected: string): Promise<{ verified: boolean; check?: Reply }>
   open(worker: number, url: string): Promise<Reply>
   open(worker: number, url: string, options: OpenOptions & { ready: ReadyTarget }): Promise<Reply<Matches<Control>>>

@@ -66,6 +66,9 @@ click 2;fill "First name" "Taylor";click Save;expect status "Saved"
 | `open URL [dom] [brief\|viewport\|outline]` | Navigate and return the initial snapshot. Must be first. Quote URLs with semicolons. Native Chromium waits for load by default. Use `dom` to stop at DOMContentLoaded, then wait for the specific UI you need. Choose at most one presentation mode. |
 | `text ref [details]` | Return rendered innerText as a single JSON-encoded `QUERY {"text":"..."}` line. Use [`details`](CONTROLS.md#read-a-label-and-its-displayed-text-together) to add the same row's `id`, `role` and indexed `name`. Preserves visible whitespace. Excludes form values and rejects input, textarea and select targets. The limit is 65,536 UTF-16 code units. |
 | `observe` | Return outstanding changes. The first read and recovery after navigation return a snapshot. |
+| `remember key ref [ref ...]` | Save [one group of visible facts](CONTROLS.md#compare-pages-with-notes) from up to eight references. Send separately. |
+| `recall [key ...]` | Read saved notes for this worker. Omit the keys to read them all. Send separately. |
+| `forget key [key ...]` or `forget *` | Delete named notes together or clear all of them. Send separately. |
 | `full` | Request a whole-page index again. Oversized documents fall back to the viewport. |
 | `viewport` | Read the selected document’s viewport size, scroll offsets, content dimensions and device pixel ratio as a `QUERY`. |
 | `resize width height` | Set the active tab’s viewport and return its measurements together with any UI change. Send alone from the main frame. Use integer CSS pixels in 1–4,096. |
