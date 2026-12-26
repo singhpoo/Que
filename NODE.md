@@ -106,6 +106,8 @@ Inspect the reply before choosing **one** path. These examples assume Review alr
 
 A sent input stays sent. `dispatched` describes the stopping step. A read can return `PAUSE held` with a valid `query` while an earlier batch is pending. A pause with zero remaining steps still needs acknowledgment. `resume` and `replan` recheck the revision. A further change can pause again before any input. Respond to a native dialog separately. Never replay an input whose outcome is uncertain. See [interruption policy](NATIVE.md#interruption-policy).
 
+When a page's own Back button navigates to the worker's internal blank page, `reply.startupBlank === true` identifies the exact history entry. A `navigation` pause keeps any remaining steps on hold. Inspect `full` before `url`, discard the held plan, and check scope before choosing another destination. See [page-driven navigation](WORKFLOW.md#when-an-app-returns-to-the-startup-page).
+
 ### Collect late text in the same pause
 
 For a screen that paints controls first and a status shortly afterwards, try `new Que({ pauseWindowMs: 100 })`. When an action opens unexpected UI **with steps left**, Que can include the next change in that pause. Both patches stay in order with `changes: true`. The agent must still review the pause and decide what to do. A later change can stop a resume or replacement plan again.

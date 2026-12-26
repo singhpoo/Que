@@ -41,6 +41,8 @@ struct Navigation {
     // Includes same-document history changes. Keep loader generation
     // independent so a fragment change can never complete a reload.
     history_revision: u64,
+    // A hint for a rare history check. Never retain the page URL here.
+    blank: bool,
     dom: bool,
     loaded: bool,
 }
@@ -48,6 +50,7 @@ struct Navigation {
 pub enum Load<'a> {
     Navigate { loader: &'a str, dom: bool },
     Reload { previous: &'a str },
+    Replacement { previous: &'a str },
 }
 
 impl Navigation {
@@ -65,6 +68,11 @@ impl Navigation {
             // from the previous document, or DOMContentLoaded alone.
             Load::Reload { previous } => {
                 self.generation > before && self.loader != previous && self.loaded
+            }
+            // A commit proves the old observation world was replaced. This is
+            // enough to re-read and pause, never to declare the page ready.
+            Load::Replacement { previous } => {
+                !previous.is_empty() && !self.loader.is_empty() && self.loader != previous
             }
         }
     }
@@ -209,6 +217,7 @@ impl Registry {
                         loader: loader.to_owned(),
                         generation: nav.generation + 1,
                         history_revision: nav.history_revision + 1,
+                        blank: frame["url"] == "about:blank",
                         ..Default::default()
                     };
                     events.changed.notify_waiters();
@@ -219,6 +228,7 @@ impl Registry {
                     && msg["params"]["frameId"] == nav.frame
                 {
                     nav.history_revision += 1;
+                    nav.blank = msg["params"]["url"] == "about:blank";
                     events.changed.notify_waiters();
                 }
             }
@@ -444,6 +454,12 @@ impl Pipe {
             .map_or(0, |n| n.generation)
     }
 
+    pub fn blank_revision(&self, session: &str) -> Option<u64> {
+        let events = self.inbox.borrow();
+        let nav = events.navigation.get(session)?;
+        nav.blank.then_some(nav.history_revision)
+    }
+
     pub fn history_state(&self, session: &str) -> (u64, bool) {
         self.inbox
             .borrow()
@@ -462,6 +478,17 @@ impl Pipe {
         let changed = self.inbox.borrow().changed.clone();
         let delay = if loading && !state.1 { 100 } else { 10 };
         let _ = tokio::time::timeout(Duration::from_millis(delay), changed.notified()).await;
+    }
+
+    // Chromium can reject an in-flight read just before the corresponding
+    // commit event. The old loader identifies the observed document even
+    // when the event arrived before we noticed the error.
+    pub async fn replaced(&self, session: &str, frame: &str, previous: &str) -> bool {
+        let commit = self.ready(session, frame, 0, Load::Replacement { previous });
+        matches!(
+            tokio::time::timeout(Duration::from_millis(250), commit).await,
+            Ok(Ok(()))
+        )
     }
 
     // The event can arrive before the command replies. Read the retained
@@ -609,6 +636,33 @@ impl Drop for Connection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn observation_recovery_requires_a_different_known_main_loader() {
+        let mut page = Navigation {
+            frame: "main".into(),
+            loader: "initial".into(),
+            ..Default::default()
+        };
+        let replacement = Load::Replacement {
+            previous: "initial",
+        };
+        page.history_revision += 1;
+        assert!(!page.satisfies("main", 0, &replacement));
+        page.loader.clear();
+        assert!(!page.satisfies("main", 0, &replacement));
+        page.loader = "second".into();
+        assert!(!page.satisfies("child", 0, &replacement));
+        assert!(!page.satisfies("main", 0, &Load::Replacement { previous: "" }));
+        assert!(page.satisfies("main", 0, &replacement));
+        assert!(!page.satisfies(
+            "main",
+            0,
+            &Load::Reload {
+                previous: "initial"
+            }
+        ));
+    }
 
     #[test]
     fn reload_requires_a_new_matching_main_frame_load() {

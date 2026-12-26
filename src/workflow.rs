@@ -210,6 +210,41 @@ async fn reload(tab: &Tab, c: &mut Pipe) -> Result<V> {
     Ok(json!({}))
 }
 
+// An app's own Back button can reach the internal entry without using our
+// guarded Back command. Confirm the exact entry, not the label or URL alone.
+// A missing or late diagnostic must never discard the original action receipt.
+pub(super) async fn returned_to_start(tab: &mut Tab, c: &Pipe) -> bool {
+    let Some(id) = tab.startup_entry else {
+        return false;
+    };
+    let Some(revision) = c.blank_revision(&tab.session) else {
+        return false;
+    };
+    if tab.frame.is_some() || c.has_dialog(&tab.session) {
+        return false;
+    }
+    // A full view and URL query often follow the same pause. Invalidate
+    // automatically on the next main-frame history event, including pushState.
+    if let Some((checked, answer)) = tab.startup_check
+        && checked == revision
+    {
+        return answer;
+    }
+    let read = c.send(&tab.session, "Page.getNavigationHistory", json!({}));
+    let Ok(Ok(history)) = timeout(Duration::from_millis(100), read).await else {
+        return false;
+    };
+    if c.blank_revision(&tab.session) != Some(revision) {
+        return false;
+    }
+    let confirmed = history["currentIndex"] == 0
+        && history["entries"][0]["id"] == id
+        && history["entries"][0]["url"] == "about:blank"
+        && history["entries"][1]["id"].is_i64();
+    tab.startup_check = Some((revision, confirmed));
+    confirmed
+}
+
 // History entries can be same-document. A popstate handler can send the
 // browser somewhere else before we even receive the command reply.
 async fn history(tab: &Tab, c: &mut Pipe, op: &str) -> Result<V> {

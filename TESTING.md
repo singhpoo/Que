@@ -183,6 +183,7 @@ def test_toggle(self):
 | `PAUSE state_changed` | Recheck the latest view and record identity. Prefer canceling and replanning when the target changed. |
 | `PAUSE dialog` | Inspect the message, then send `accept` or `dismiss` separately. Inspect the next reply before continuing. |
 | `PAUSE popup` | Inspect `tabs`, cancel the old continuation before switching, then send `tab N` with a listed number. |
+| `PAUSE navigation` | Inspect `full`, then `url`. Check the destination and discard stale steps. On Chromium, `startupBlank: true` identifies a [return to the worker's internal page](WORKFLOW.md#when-an-app-returns-to-the-startup-page). |
 | `PAUSE effect_timeout`, `ambiguous`, `stale_ref`, `occluded` | Fail an unexpected result. Record the state before cleanup. Diagnose the target or missing transition. |
 | `ERROR` or early EOF | Fail the test. After an uncertain write, verify the external state before starting another attempt. |
 

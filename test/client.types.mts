@@ -46,7 +46,8 @@ export async function review(q: Que) {
     })
     const proof = await q.verifyReceipt(update, 'Saved 73')
     const sent: number = update.sentInputs
-    void [proof.verified, sent]
+    const startup: true | undefined = update.startupBlank
+    void [proof.verified, sent, startup]
   }
   // @ts-expect-error DOM readiness alone cannot verify an application target.
   await q.open(0, 'about:blank', { waitUntil: 'dom' })

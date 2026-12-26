@@ -346,6 +346,7 @@ struct Tab {
     // Chromium retains the agent's internal startup page in session history.
     // Identify it by entry ID. A user can explicitly open the same URL.
     startup_entry: Option<i64>,
+    startup_check: Option<(u64, bool)>,
     target_id: String,
     frame: Option<String>,
     route: windows::Route,
@@ -473,6 +474,7 @@ impl Tab {
             None => "null",
         };
         let floor = cdp.next_ref.unwrap_or(0);
+        let mut replacing_document = false;
         // Context ids are scoped to this session. A navigation invalidates
         // the isolated world, so no frame-tree roundtrip on the hot path.
         if self.world.is_some() {
@@ -503,6 +505,19 @@ impl Tab {
                 }
                 Ok(packet) => return self.apply(cdp, packet, mode, false),
                 Err(e)
+                    if self.frame.is_none()
+                        && e.to_string()
+                            .contains("Inspected target navigated or closed")
+                        && cdp
+                            .replaced(&self.session, &self.target_id, &self.loader)
+                            .await =>
+                {
+                    // Rebuild only the observation. Never repeat an input
+                    // that preceded it or interpret a detach as a new page.
+                    self.world = None;
+                    replacing_document = true;
+                }
+                Err(e)
                     if (e.to_string().to_ascii_lowercase().contains("context")
                         || e.to_string()
                             .contains("ReferenceError: surface is not defined"))
@@ -524,6 +539,9 @@ impl Tab {
         let frame = windows::frame(&tree["frameTree"], self.frame.as_deref())?;
         let loader = strfield(frame, "loaderId")?;
         let fresh = loader != self.loader;
+        if replacing_document && !fresh {
+            return Err("navigation changed during observation".into());
+        }
         if fresh || self.world.is_none() {
             let ctx = self
                 .cmd(

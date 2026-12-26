@@ -1191,9 +1191,24 @@ impl Agent {
         } else {
             "DONE"
         };
+        let check_start = reason == "navigation"
+            || (matches!(reason.as_str(), "" | "held")
+                && matches!(location.1.as_str(), "url" | "full" | "observe"));
+        let startup_blank =
+            if check_start && let Some(tab) = tabs.get_mut(&self.windows.active.unwrap_or(key)) {
+                workflow::returned_to_start(tab, c).await
+            } else {
+                false
+            };
+        if startup_blank && reason == "navigation" {
+            lines.push("HISTORY startup_blank".into());
+        }
         let mut reply = json!({"status":status,"reason":reason,"remaining":left,"executed":executed,"inputs":inputs,
             "sentInputs":sent_inputs,
             "dispatched":dispatched,"text":lines.text.join("\n"),"images":images,"outcome":outcome.take()});
+        if startup_blank {
+            reply["startupBlank"] = json!(true);
+        }
         if let Some(changes) = lines.changes {
             reply["changes"] = V::Array(changes);
         }

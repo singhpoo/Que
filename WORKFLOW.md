@@ -49,7 +49,15 @@ In native Chromium, a fresh agent worker starts on an internal blank page. At th
 
 A page can change history in a `popstate` handler, even while keeping the same document. After sending `back` or `forward` once, Que checks the destination. If Chromium temporarily reports an inactive page while switching renderers, Que can retry the status read. It never resends the move. When Que observes a different entry or a replaced destination, it returns the current view and pauses with `navigation`, even for a standalone move.
 
-Inspect the snapshot and `url`, then `cancel` if the destination changed. A page can still navigate after the reply. After `outcome_unknown`, check `full` and `url` before deciding what to do. Sending another `back` can skip the page you wanted.
+Inspect `full` and then `url`, and `cancel` if the destination changed. A page can still navigate after the reply. After `outcome_unknown`, check `full` and `url` before deciding what to do. Sending another `back` can skip the page you wanted.
+
+### When an app returns to the startup page
+
+Clicking a page's Back button runs the site's own code. It can traverse history even when Que would hold a direct `back`. A native Chromium worker reports `startupBlank: true` when it confirms a return to the exact internal entry with a Forward destination. A `navigation` pause also prints `HISTORY startup_blank`. Opening `about:blank` on purpose or visiting another blank entry does not set this flag.
+
+Keep any site restrictions in place. Inspect `full` and then `url`. Discard the previous plan with `cancel`. If the next destination is known and permitted, a separate `forward` can return to it. Recheck the page and any prior edits before acting. Que never sends a recovery move automatically. Missing confirmation leaves the field absent, so keep checking the destination.
+
+Chromium can interrupt an observation during a document swap. For a navigation or closure error on that read, Que waits up to 250 ms for a different main document on the same live session. It can then observe the replacement and pause. It never replays the input. An unconfirmed swap still leaves an uncertain outcome.
 
 Prefer a standalone history command. When `reload;click Save` pauses with `navigation`, verify the destination and the record first. The click remains pending. Use `cancel` and obtain fresh references when the document changed. Resume only if the proposed operation is still appropriate. When `open URL` has a later input in its batch, Que checks the final URL against the requested destination. A redirect holds that input for review. Standalone opens can follow redirects normally. URL equality alone cannot establish the identity of a record.
 

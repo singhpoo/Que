@@ -184,6 +184,8 @@ export interface Reply<T = Query> extends Packet {
   dispatched: boolean | null
   inputs: number
   sentInputs: number
+  /** Chromium confirmed a return to this worker's internal startup history entry. */
+  startupBlank?: true
   receiptCandidate?: { document: number; revision: number; id: number }
   executed: number
   images: string[]

@@ -20,6 +20,8 @@ async function routes(t) {
       <h1 id=heading>Catalog</h1>
       <button onclick="history.pushState({}, '', '/item');heading.textContent='Item'">Details</button>
       <button onclick="receipt.textContent='Applied'">Apply</button>
+      <button onclick="history.back()">Go back</button>
+      <button onclick="location.assign('about:blank')">Open blank</button>
       <output id=receipt>Draft</output>
       <script>
         function label() {
@@ -125,9 +127,62 @@ test('an explicitly opened blank page is a real history destination', async t =>
       if (worker) await q.open(worker, base + '/normal')
       await q.open(worker, 'about:blank')
       await q.open(worker, base + '/item')
-      await q.done(worker, 'back')
-      assert.equal((await q.done(worker, 'url')).text, 'url "about:blank"')
+      assert.equal((await q.done(worker, 'back')).startupBlank, undefined)
+      const blank = await q.done(worker, 'url')
+      assert.equal(blank.text, 'url "about:blank"')
+      assert.equal(blank.startupBlank, undefined)
       assert.match((await q.done(worker, 'forward')).text, /heading:Item/)
     }))
+  })
+})
+
+test('a page can return to the worker startup entry without Que replaying a click', async t => {
+  const base = await routes(t)
+  await withQue({ workers: 4, changes: true, strict: true }, async q => {
+    await Promise.all([0, 1, 2, 3].map(async worker => {
+      const home = base + '/normal?worker=' + worker
+      await q.open(worker, home)
+      const click = await q.run(worker, 'click "Go back";click Apply')
+      assert.equal(click.status, 'PAUSE', click.text)
+      assert.equal(click.reason, 'navigation', click.text)
+      assert.equal(click.sentInputs, 1)
+      assert.equal(click.remaining, 1)
+      assert.equal(click.startupBlank, true, click.text)
+      assert.match(click.text, /^HISTORY startup_blank$/m)
+      assert.equal((await q.run(worker, 'full')).startupBlank, true)
+      const blank = await q.run(worker, 'url')
+      assert.equal(blank.text, 'url "about:blank"')
+      assert.equal(blank.startupBlank, true)
+      await q.done(worker, 'cancel')
+      const recovered = await q.done(worker, 'forward')
+      assert.equal(recovered.startupBlank, undefined)
+      assert.match(recovered.text, /status:Draft/)
+      assert.equal((await q.done(worker, 'url')).text, 'url ' + JSON.stringify(home))
+      // A new blank page in the same tab must not inherit a cached confirmation.
+      await q.open(worker, 'about:blank')
+      assert.equal((await q.done(worker, 'url')).startupBlank, undefined)
+      await q.done(worker, 'reset')
+      assert.equal((await q.open(worker, home)).startupBlank, undefined)
+    }))
+  })
+})
+
+test('legitimate in-app Back and deliberate blank links do not report a startup return', async t => {
+  const base = await routes(t)
+  await withQue({ workers: 2 }, async q => {
+    await q.open(0, base + '/normal')
+    await q.done(0, 'click Details')
+    const back = await q.run(0, 'click "Go back"')
+    assert.equal(back.startupBlank, undefined)
+    if (back.status === 'PAUSE') await q.done(0, 'cancel')
+    assert.equal((await q.done(0, 'url')).text, 'url "' + base + '/normal"')
+    await q.open(1, base + '/normal')
+    const clicked = await q.run(1, 'click "Open blank"')
+    assert.equal(clicked.startupBlank, undefined)
+    if (clicked.status === 'PAUSE') await q.done(1, 'cancel')
+    assert.equal((await q.done(1, 'full')).startupBlank, undefined)
+    const blank = await q.done(1, 'url')
+    assert.equal(blank.text, 'url "about:blank"')
+    assert.equal(blank.startupBlank, undefined)
   })
 })
