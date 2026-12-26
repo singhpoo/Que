@@ -23,6 +23,14 @@ pub(super) struct Route {
     // From the immediate owner to the top page, (frame ID, parent session).
     pub owners: Vec<(String, String)>,
 }
+impl Route {
+    fn child(&self, id: &str, session: String) -> Self {
+        let mut owners = Vec::with_capacity(self.owners.len() + 1);
+        owners.push((id.to_owned(), self.session.clone()));
+        owners.extend_from_slice(&self.owners);
+        Self { session, owners }
+    }
+}
 struct Entry {
     id: String,
     route: Route,
@@ -155,7 +163,7 @@ async fn remote_tree(
         }
         Ok(node)
     }.await;
-    if outcome.is_err() && cached.is_none() {
+    if outcome.is_err() && c.owns_live_session(&sid) {
         let _ = c
             .send("", "Target.detachFromTarget", json!({"sessionId":sid}))
             .await;
@@ -222,61 +230,101 @@ impl Manager {
         main.apply(c, packet, ReadMode::Changes, false)
     }
 
-    async fn discover(&mut self, c: &mut Pipe, tab: &Tab, key: u64) -> Result<Vec<Entry>> {
-        let (root, targets) = tokio::try_join!(
+    // Only read siblings of a verified parent. Drain every in-flight read on
+    // error so successful attachments can be reused on the next listing.
+    async fn siblings(&mut self, pipe: &Pipe, key: u64, ids: &[&str]) -> Result<Vec<(String, V)>> {
+        let mut trees = Vec::with_capacity(ids.len());
+        for group in ids.chunks(8) {
+            let read = async |i: usize| {
+                let id = *group.get(i)?;
+                let cache_key = (key, id.to_owned());
+                let result =
+                    remote_tree(pipe, id, self.sessions.get(&cache_key), self.offline).await;
+                Some((cache_key, result))
+            };
+            // A fixed bound per worker limits pressure on the shared CDP
+            // writer. Missing slots complete without issuing a request.
+            let (a, b, c, d, e, f, g, h) = tokio::join!(
+                read(0),
+                read(1),
+                read(2),
+                read(3),
+                read(4),
+                read(5),
+                read(6),
+                read(7)
+            );
+            let mut failure = None;
+            for (cache_key, result) in [a, b, c, d, e, f, g, h].into_iter().flatten() {
+                match result {
+                    Ok((sid, node)) => {
+                        self.sessions.insert(cache_key, sid.clone());
+                        trees.push((sid, node));
+                    }
+                    Err(error) => {
+                        self.sessions.remove(&cache_key);
+                        failure.get_or_insert(error);
+                    }
+                }
+            }
+            if let Some(error) = failure {
+                return Err(error);
+            }
+        }
+        Ok(trees)
+    }
+
+    async fn discover(&mut self, c: &Pipe, tab: &Tab, key: u64) -> Result<Vec<Entry>> {
+        let (mut root, targets) = tokio::try_join!(
             c.send(&tab.session, "Page.getFrameTree", json!({})),
             c.send("", "Target.getTargets", json!({}))
         )?;
-        let remote: Vec<_> = targets["targetInfos"]
+        let mut remote = HashMap::<&str, Vec<&str>>::new();
+        let mut live = HashSet::new();
+        for t in targets["targetInfos"]
             .as_array()
             .ok_or("missing target list")?
             .iter()
             .filter(|v| v["type"] == "iframe")
-            .collect();
+        {
+            if let (Some(parent), Some(id)) = (t["parentFrameId"].as_str(), t["targetId"].as_str())
+            {
+                remote.entry(parent).or_default().push(id);
+                live.insert(id);
+            }
+        }
         // Only follow target edges from this page's verified frame tree.
         self.sessions.retain(|(tab_id, id), sid| {
-            *tab_id != key
-                || (c.owns_live_session(sid) && remote.iter().any(|t| t["targetId"] == *id))
+            *tab_id != key || (c.owns_live_session(sid) && live.contains(id.as_str()))
         });
         let mut result = Vec::new();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::from([strfield(&root["frameTree"]["frame"], "id")?.to_owned()]);
         let mut queue = std::collections::VecDeque::from([(
-            root["frameTree"].clone(),
+            root["frameTree"].take(),
             0,
             Route {
                 session: tab.session.clone(),
                 owners: vec![],
             },
         )]);
-        while let Some((mut node, parent, mut route)) = queue.pop_front() {
+        while let Some((mut node, parent, route)) = queue.pop_front() {
             let id = strfield(&node["frame"], "id")?.to_owned();
-            if !seen.insert(id.clone()) {
-                continue;
-            }
             let index = result.len();
-            if index > 0 {
-                route.owners.insert(0, (id.clone(), route.session.clone()));
-                if node["remote"] == true {
-                    let cache_key = (key, id.clone());
-                    let (sid, tree) =
-                        remote_tree(c, &id, self.sessions.get(&cache_key), self.offline).await?;
-                    self.sessions.insert(cache_key, sid.clone());
-                    node = tree;
-                    route.session = sid;
-                }
-            }
             if let Some(children) = node["childFrames"].as_array_mut() {
                 for child in children.drain(..) {
-                    queue.push_back((child, index, route.clone()))
+                    let child_id = strfield(&child["frame"], "id")?;
+                    if seen.insert(child_id.to_owned()) {
+                        let child_route = route.child(child_id, route.session.clone());
+                        queue.push_back((child, index, child_route));
+                    }
                 }
             }
-            for t in &remote {
-                if t["parentFrameId"] == id {
-                    queue.push_back((
-                        json!({"remote":true,"frame":{"id":t["targetId"]}}),
-                        index,
-                        route.clone(),
-                    ));
+            // Preserve breadth-first numbering, independent of reply order.
+            if let Some(mut ids) = remote.remove(id.as_str()) {
+                ids.retain(|&child| seen.insert(child.to_owned()));
+                let trees = self.siblings(c, key, &ids).await?;
+                for (child_id, (sid, tree)) in ids.into_iter().zip(trees) {
+                    queue.push_back((tree, index, route.child(child_id, sid)));
                 }
             }
             result.push(Entry {

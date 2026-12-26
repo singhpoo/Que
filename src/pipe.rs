@@ -42,6 +42,31 @@ struct Navigation {
     loaded: bool,
 }
 
+pub enum Load<'a> {
+    Navigate { loader: &'a str, dom: bool },
+    Reload { previous: &'a str },
+}
+
+impl Navigation {
+    fn satisfies(&self, frame: &str, before: u64, goal: &Load<'_>) -> bool {
+        if self.frame != frame {
+            return false;
+        }
+        match *goal {
+            // A second main-frame commit can be a page-script redirect.
+            Load::Navigate { loader, dom } => {
+                (self.loader == loader || self.generation > before + 1)
+                    && (self.loaded || (dom && self.dom))
+            }
+            // Page.reload returns no new loader. Never accept a late load
+            // from the previous document, or DOMContentLoaded alone.
+            Load::Reload { previous } => {
+                self.generation > before && self.loader != previous && self.loaded
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Events {
     navigation: HashMap<String, Navigation>,
@@ -403,29 +428,19 @@ impl Pipe {
             .map_or(0, |n| n.generation)
     }
 
-    // The event can arrive before Page.navigate replies. Read the retained
+    // The event can arrive before the command replies. Read the retained
     // state first, then await a notification on the same local event loop.
-    pub async fn ready(
-        &self,
-        s: &str,
-        frame: &str,
-        loader: &str,
-        before: u64,
-        dom: bool,
-    ) -> Result<()> {
+    pub async fn ready(&self, s: &str, frame: &str, before: u64, goal: Load<'_>) -> Result<()> {
         let changed = self.inbox.borrow().changed.clone();
         loop {
             if self.has_dialog(s) {
                 return Err("dialog".into());
             }
-            if !self.connection.state.borrow().sessions.contains_key(s) {
+            if !self.owns_live_session(s) {
                 return Err("page disconnected".into());
             }
             if let Some(nav) = self.inbox.borrow().navigation.get(s)
-                && nav.frame == frame
-                // A second main-frame commit can be a page-script redirect.
-                && (nav.loader == loader || nav.generation > before+1)
-                && (nav.loaded || (dom && nav.dom))
+                && nav.satisfies(frame, before, &goal)
             {
                 return Ok(());
             }
@@ -552,5 +567,65 @@ impl Drop for Connection {
         self.io.abort();
         let _ = self.process.get_mut().kill();
         let _ = self.process.get_mut().wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reload_requires_a_new_matching_main_frame_load() {
+        let inbox = Inbox::default();
+        let mut registry = Registry::default();
+        for session in ["active", "other"] {
+            registry
+                .sessions
+                .insert(session.into(), Rc::downgrade(&inbox));
+        }
+        let mut event = |s: &str, method: &str, params: Value| {
+            registry.receive(json!({"sessionId":s,"method":method,"params":params}), 0);
+        };
+        let commit = |loader: &str| json!({"frame":{"id":"root","loaderId":loader}});
+        let load =
+            |frame: &str, loader: &str| json!({"frameId":frame,"loaderId":loader,"name":"load"});
+        event("active", "Page.frameNavigated", commit("old"));
+        event("active", "Page.lifecycleEvent", load("root", "old"));
+        let before = inbox.borrow().navigation["active"].generation;
+        let ready = || {
+            inbox.borrow().navigation["active"].satisfies(
+                "root",
+                before,
+                &Load::Reload { previous: "old" },
+            )
+        };
+        assert!(!ready());
+        event("active", "Page.frameNavigated", commit("old"));
+        event("active", "Page.lifecycleEvent", load("root", "old"));
+        assert!(!ready());
+        event("active", "Page.frameNavigated", commit("new"));
+        event(
+            "active",
+            "Page.frameNavigated",
+            json!({"frame":{"id":"child","parentId":"root","loaderId":"x"}}),
+        );
+        event("other", "Page.frameNavigated", commit("new"));
+        event("other", "Page.lifecycleEvent", load("root", "new"));
+        event("active", "Page.lifecycleEvent", load("root", "old"));
+        event("active", "Page.lifecycleEvent", load("child", "new"));
+        event(
+            "active",
+            "Page.lifecycleEvent",
+            json!({"frameId":"root","loaderId":"new","name":"DOMContentLoaded"}),
+        );
+        assert!(!ready());
+        event("active", "Page.lifecycleEvent", load("root", "new"));
+        assert!(ready());
+        // A second commit before the command reply invalidates this load.
+        event("active", "Page.frameNavigated", commit("redirect"));
+        event("active", "Page.lifecycleEvent", load("root", "new"));
+        assert!(!ready());
+        event("active", "Page.lifecycleEvent", load("root", "redirect"));
+        assert!(ready());
     }
 }

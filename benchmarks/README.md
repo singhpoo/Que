@@ -35,6 +35,23 @@ python3 bench.py queries queries shared:1 shared:4 shared:8 --jobs 120 --native-
 node frames.mjs remote remote 20 1 shared:4 shared:8 shared:12
 ```
 
+## Compare two native builds
+
+[The async benchmark](async.mjs) runs two local executables against the same loopback fixtures. It alternates which build goes first, records binary hashes, verifies every worker and saves the raw round timings in `benchmarks/runs/`. See [the audit follow-up](ASYNC.md) for the results and trade-offs.
+
+From the repository root, with `FRAME_HEADLESS_SHELL` set as above, build a separate copy of the baseline. The following example uses the revision just before concurrent frame reads and event-driven reloads.
+
+```sh
+base=$(mktemp -d)
+git archive 09c10ba | tar -x -C "$base"
+(cd "$base" && sh build.sh --locked)
+sh build.sh --locked
+node benchmarks/async.mjs compare-one all 48 1 "$base/bin/que" bin/que
+node benchmarks/async.mjs compare-four all 48 4 "$base/bin/que" bin/que
+```
+
+Choose `frames`, `reload` or `all`, then the number of paired rounds, worker count, baseline and candidate. The timer measures wall time from sending the group of commands until all its replies arrive. It excludes setup, assertions and subsequent edits. The first frame listing follows a fresh navigation. Warm samples use the median of the next five listings. Each worker enters a designated cross-site frame and verifies an edit there. Reloads verify the visit number in an `onload` marker, with or without a 76 ms image delay. The reported p95 uses nearest rank. These are scripted driver timings with no model calls.
+
 ## Optional live websites
 
 Review [the target sites](sites.py), [dynamic checks](dynamic.py) and [Playwright comparator](playwright.mjs) first. These tasks read public pages, edit unsent demo fields, inspect dialogs and interact with local demo state. They do not sign in or submit forms. Live content, bandwidth and rate limits vary.

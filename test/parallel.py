@@ -39,6 +39,13 @@ class Handler(BaseHTTPRequestHandler):
                   event=>event.stopImmediatePropagation())</script>"""
         elif path == "/redirect":
             body = """<script>location.replace('/ok')</script>"""
+        elif path == "/reload":
+            waiting = self.server.hold_reload.is_set()
+            marker = "Reloaded" if waiting else "Original"
+            image = '<img src="/hold-reload">' if waiting else ""
+            body = f"""<h1>Loading</h1>{image}
+              <button onclick="out.textContent='Sent'">Mark</button><output id=out>Safe</output>
+              <script>onload=()=>document.querySelector('h1').textContent='{marker}'</script>"""
         elif path == "/alert":
             body = """<button onclick="msg.textContent='Sent'">Send</button>
                 <output id=msg>Draft</output>
@@ -83,6 +90,7 @@ class Parallel(unittest.TestCase):
         self.http = s = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = "http://127.0.0.1:" + str(s.server_port)
         s.entered, s.release = queue.Queue(), threading.Event()
+        s.hold_reload = threading.Event()
         threading.Thread(target=s.serve_forever, kwargs={"poll_interval": .05}, daemon=True).start()
         self.addCleanup(s.server_close)
         self.addCleanup(s.shutdown)
@@ -129,6 +137,23 @@ class Parallel(unittest.TestCase):
         self.assertEqual(reply["worker"], worker)
         return reply
 
+    def test_concurrent_frame_read_failures_clear_indexes_and_reuse_live_siblings(self):
+        peer = native.ROOT / "test" / "fixtures" / "frame_peer.py"
+        self.start(1, "--offline", CHROMIUM_PATH=str(peer))
+        names = ["local"] + [f"slot{i}" for i in range(10)] + ["nested"]
+        for phase in ["during setup", "during cached read", "wrong root"]:
+            with self.subTest(phase=phase):
+                failed = self.batch(0, "frames", "ERROR")
+                self.assertNotEqual(failed["reason"], "driver_timeout")
+                stale = self.batch(0, "frame 1", "ERROR")
+                self.assertIn("list frames first", stale["reason"])
+                recovered = self.batch(0, "frames")
+                rows = json.loads(recovered["text"].removeprefix("FRAMES "))
+                self.assertEqual([f["name"] for f in rows], names)
+                self.assertEqual([f["frame"] for f in rows], list(range(1, 13)))
+                self.assertEqual([f["parent"] for f in rows], [0] * 11 + [4])
+        self.assertNotEqual(self.close(), 0)  # Intentional errors above.
+
     def test_stalled_navigation_does_not_block_other_worker_or_permit_overwrite(self):
         self.server()
         self.start()
@@ -142,6 +167,23 @@ class Parallel(unittest.TestCase):
         self.assertIn("heading:Complete", self.recv(tag="slow")["text"])
         self.assertIn("/hold", self.batch(0, "url")["text"])
         self.assertNotEqual(self.close(), 0)  # protocol error remains sticky
+
+    def test_reload_waits_for_its_own_load_and_holds_input(self):
+        self.server()
+        self.start()
+        self.assertIn("heading:Original", self.batch(0, "open "+self.url+"/reload")["text"])
+        self.batch(1, "open "+self.url+"/ok")
+        self.http.hold_reload.set()
+        self.send(0, "reload;click Mark", "slow")
+        self.assertEqual(self.http.entered.get(timeout=6), "/hold-reload")
+        self.assertIn("heading:Complete", self.batch(1, "reload")["text"])
+        self.http.release.set()
+        held = self.recv("PAUSE", "slow")
+        self.assertEqual((held["reason"], held["sentInputs"], held["remaining"]), ("navigation", 0, 1))
+        self.assertIn("heading:Reloaded", held["text"])
+        self.assertIn("status:Safe", held["text"])
+        self.batch(0, "cancel")
+        self.assertEqual(self.close(), 0)
 
     def test_dom_waits_for_parser_but_not_images_and_full_open_waits_for_load(self):
         self.server()

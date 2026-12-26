@@ -194,6 +194,24 @@ pub(super) async fn upload(tab: &Tab, c: &mut Pipe, step: &V) -> Result<()> {
     result.map(|_| ())
 }
 
+async fn reload(tab: &Tab, c: &mut Pipe) -> Result<V> {
+    let tree = tab.cmd(c, "Page.getFrameTree", json!({})).await?;
+    let frame = &tree["frameTree"]["frame"];
+    let id = strfield(frame, "id")?;
+    let previous = strfield(frame, "loaderId")?;
+    let before = c.generation(&tab.session);
+    // Chromium rejects the command if the main document changed since the
+    // read. A later competing navigation can still win, so the agent keeps
+    // queued input paused even after a successful load.
+    tab.cmd(c, "Page.reload", json!({"loaderId":previous}))
+        .await?;
+    c.ready(&tab.session, id, before, pipe::Load::Reload { previous })
+        .await?;
+    Ok(json!({}))
+}
+
+// History entries can be same-document, and the portable bridge has no
+// lifecycle stream. Keep the existing checks for those paths.
 async fn history(tab: &Tab, c: &mut Pipe, op: &str) -> Result<V> {
     let mut entry = None;
     let mut old_loader = V::Null;
@@ -271,6 +289,11 @@ pub(super) async fn request(tab: &Tab, c: &mut Pipe, q: &V) -> Result<V> {
                 }
                 sleep(Duration::from_millis(20)).await;
             }
+        }
+        "reload" if std::env::var_os("BROWSER_PORTABLE_ENGINE").is_none() => {
+            timeout(Duration::from_secs(10), reload(tab, c))
+                .await
+                .map_err(|_| "history timeout")?
         }
         "back" | "forward" | "reload" => history(tab, c, op).await,
         _ => Err("unknown workflow operation".into()),

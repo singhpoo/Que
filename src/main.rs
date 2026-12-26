@@ -878,9 +878,11 @@ impl Tab {
                     c.ready(
                         &self.session,
                         strfield(&nav, "frameId")?,
-                        loader,
                         before,
-                        q["dom"] == true,
+                        pipe::Load::Navigate {
+                            loader,
+                            dom: q["dom"] == true,
+                        },
                     )
                     .await?;
                 }
