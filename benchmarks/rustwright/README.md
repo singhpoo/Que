@@ -55,6 +55,21 @@ Run 1 used the optional tokenizer build of Que. Run 2 used the normal release. T
 - A blocking modal prevented the second edit on both paths. Que returned the modal. MCP returned a partial-form error at the configured five-second limit.
 - With a 150 ms delay both edited both fields before the panel appeared. The last case explicitly waits. Que submits the first edit, a wait and the next edit in one sequence. The MCP host sends one edit and then waits for the review. Both stop with a single edit.
 
+### Concurrent sessions
+
+[parallel.py](parallel.py) compares Python asyncio clients on a small order form served on loopback. One browser at a time hosts 1, 4, 8 or 16 contexts on the same origin. Each worker edits its reference, opens a review panel, approves the matching order and checks the receipt. The receipt includes the reference, a marker from local storage and cumulative counts of edits, reviews and approvals. An unexpected storage event, wrong value, duplicate click or missing receipt fails the run. Both drivers passed **7,424 measured orders each** in the first study.
+
+| Workers | Immediate · Que / Rustwright per second | Median ms | 24 ms panel · Que / Rustwright per second | Median ms |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 499.6 / 42.5 | 1.99 / 23.46 | 35.0 / 16.5 | 28.43 / 58.15 |
+| 4 | 1,476.5 / 160.4 | 2.50 / 24.86 | 136.5 / 64.4 | 28.89 / 63.77 |
+| 8 | 1,708.7 / 283.9 | 4.54 / 27.55 | 271.5 / 125.0 | 29.30 / 55.98 |
+| 16 | 1,650.3 / 395.7 | 9.58 / 39.51 | 517.8 / 238.5 | 29.87 / 60.37 |
+
+Que sends one guarded batch and checks the expected panel and button before approval. Rustwright uses four calls with role locators and an exact receipt text wait. A [second study](../published/rustwright-split.csv) splits Que into four calls as well. Both drivers passed another 7,424 orders each. With one worker and an immediate panel, median order time measured 2.29 ms for Que and 23.14 ms for Rustwright. The largest observed gap was the field edit at 0.62 ms versus 14.81 ms. When the panel is delayed, the wait falls in Que's Review call and Rustwright's Approve call. Compare full order times across drivers.
+
+The four paired runs alternate driver order, with the second half reversing panel order. Each worker runs two warm-ups and 32 measured orders per delay. The [main CSV](../published/rustwright-parallel.csv) and the second CSV each have one row per order. Within a driver, count and delay, divide the number of rows by the sum of one `elapsed_us` per pair in seconds. The elapsed time repeats for every row of a pair. Compute medians and nearest-rank p95 across individual `latency_us` values. Setup, initial navigation and warm-up are excluded. No model, network fetch or token accounting occurs during a measured order. These rates apply to this predictable form and local machine.
+
 ### Locator scripts
 
 The [corpus runner](../rust/corpus.mjs) reuses the original seeded solvers and graders from the optional [historical archive](../rust/README.md#optional-historical-corpus). It checks input fixture hashes, verifies the Que executable and Rustwright extension, then passes individual calls through [the Python adapter](../rust/skyvern.py). The adapter requires Rustwright's native raw-CDP backend. Its standard input bridge and the Node harness contribute to elapsed time. These times do not isolate the Rust engines.
@@ -67,7 +82,7 @@ The moving button caused 36 misses per original run. Six clicks landed on a mask
 
 We used [Que 6b2c3cc](https://github.com/singhpoo/Que/commit/6b2c3cc70b75793e8facc9ddf73222b3da921f94), Rustwright core 0.3.3 and MCP 0.1.0 on Apple Silicon macOS with Node 24.22.1, Python 3.12.9 and Chromium headless shell 156.0.8078.4. The workflow and interruption fixtures live in this repository. The historical archive is separate. The browser wrapper requires a headless shell, uses a mock keychain and never falls back to desktop Chrome.
 
-Start at the Que repository root. Use fresh output paths and an absolute path to the shell. The commands build the MCP server and Python extension from the same source revision. Building the Python extension is only needed for the historical corpus.
+Start at the Que repository root. Use fresh output paths and an absolute path to the shell. The commands build the MCP server and Python extension from the same source revision. The worker study and historical corpus use the Python extension.
 
 ```sh
 export FRAME_HEADLESS_SHELL="/absolute/path/to/chrome-headless-shell"
@@ -87,13 +102,20 @@ node benchmarks/rustwright/interrupt.mjs "$out/probes.json" 8
 
 The [stdio client](stdio.mjs) uses local transport, the default MCP tool profile, a 5,000 ms tool timeout and disabled page evaluation. Browser launches, resizing to 1280 × 720 and tokenization are outside the timers. The MCP client never sends trial data to another service.
 
-For the optional historical archive, install a release build of the Python binding into a clean virtual environment. The corpus runner stages temporary copies of the archived scripts. It does not edit original benchmark files. Run the tests consecutively.
+For the concurrent study, install a release build of the Python binding into a clean virtual environment. The worker fixture is included.
 
 ```sh
 python3.12 -m venv "$out/env"
 export RUSTWRIGHT_PYTHON="$out/env/bin/python"
 "$RUSTWRIGHT_PYTHON" -m pip install "$rw"
 "$RUSTWRIGHT_PYTHON" benchmarks/rust/skyvern.py --identify
+"$RUSTWRIGHT_PYTHON" benchmarks/rustwright/parallel.py "$out/parallel.csv"
+"$RUSTWRIGHT_PYTHON" benchmarks/rustwright/parallel.py "$out/split.csv" --split
+```
+
+For the optional historical archive, run the tests consecutively. The corpus runner stages temporary copies of the archived scripts and leaves the originals unchanged.
+
+```sh
 fixtures=/absolute/path/to/benchmarks
 node benchmarks/rust/corpus.mjs "$fixtures" "$out/a" --rustwright
 node benchmarks/rust/corpus.mjs "$fixtures" "$out/b" --rustwright

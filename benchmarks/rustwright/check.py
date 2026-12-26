@@ -133,6 +133,60 @@ def check_tables():
         require(pair['que'] == pair['que-tables'], 'Calls, inputs or later tokens changed')
 
 
+def check_workers(html):
+    drivers = ('que', 'rustwright')
+    phases = ('edit_us', 'review_us', 'approve_us', 'receipt_us')
+    counts = (1, 4, 8, 16)
+    for study in ('parallel', 'split'):
+        expected = {(p, n, d, e, i, j) for p in range(1, 5) for n in counts
+                    for d in (0, 24) for e in drivers for i in range(n) for j in range(1, 33)}
+        durations = defaultdict(dict)
+        samples = defaultdict(list)
+        per_call = defaultdict(list)
+        for r in rows(study):
+            engine = r['engine']
+            p, n, d, i, j, order, latency, wall = (
+                int(r[k]) for k in ('pair', 'workers', 'delay_ms', 'worker', 'job',
+                                    'position', 'latency_us', 'elapsed_us'))
+            expected.remove((p, n, d, engine, i, j))
+            require(order == 1 + (engine != drivers[(p - 1) % 2]), 'Incorrect arm order')
+            key = d, n, engine
+            require(0 < latency <= wall and durations[key].setdefault(p, wall) == wall,
+                    'Inconsistent job timings')
+            samples[key].append(latency)
+            if study == 'split':
+                parts = [int(r[k]) for k in phases]
+                require(min(parts) > 0 and sum(parts) <= latency + 2, 'Invalid call durations')
+                per_call[key].append(parts)
+
+        require(not expected, 'Incomplete parallel comparison')
+        totals, calls = [], []
+        for d, n in product((0, 24), counts):
+            metrics, steps = [], []
+            for engine in drivers:
+                key = d, n, engine
+                us = sorted(samples[key])
+                rate = 1e6 * len(us) / sum(durations[key].values())
+                metrics.append((rate, median(us) / 1000, us[ceil(.95 * len(us)) - 1] / 1000))
+                steps.append([median(xs) / 1000 for xs in zip(*per_call[key])])
+            label = f"{n} · {'24 ms' if d else 'immediate'}"
+            q, rw = metrics
+            totals.append([label, f'{128*n:,}', f'{q[0]:,.1f} / {rw[0]:,.1f}',
+                           f'{q[0]/rw[0]:.2f}×', f'{q[1]:.2f} / {rw[1]:.2f}',
+                           f'{q[2]:.2f} / {rw[2]:.2f}'])
+            calls.append([label, *[f'{a:.2f} / {b:.2f}' for a, b in zip(*steps)]])
+        verify_worker_table(html, 'main' if study == 'parallel' else 'split', totals)
+        if study == 'split':
+            verify_worker_table(html, 'stages', calls)
+
+
+def verify_worker_table(html, name, expected):
+    body, = re.findall(r'<table id="workers-' + name + r'">.*?<tbody>(.*?)</tbody>', html, re.S)
+    actual = [[re.sub('<[^>]+>', '', v) for v in re.findall(r'<t[hd][^>]*>(.*?)</t[hd]>', row)]
+              for row in re.findall(r'<tr[^>]*>(.*?)</tr>', body)]
+    require(actual == expected, 'Incorrect worker table ' + name)
+
+
 def main():
     html = (ROOT / 'que-vs-rustwright.html').read_text(encoding='utf8')
     script, = re.findall(r'<script>([\s\S]+?)</script>', html)
@@ -143,7 +197,9 @@ def main():
     check_workflows(html)
     check_interruptions()
     check_tables()
-    print('Verified 12 script comparisons, 216 workflows, 96 form probes and 432 table trials.')
+    check_workers(html)
+    print('Verified 12 script comparisons, 216 workflows, 96 form probes, 432 table trials '
+          'and 29,696 parallel transactions.')
 
 
 if __name__ == '__main__':

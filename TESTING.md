@@ -106,7 +106,7 @@ Put an old choice inside the same panel as the new choices. Use [a scoped fresh 
 node --test --test-concurrency=1 test/result.test.mjs
 ```
 
-To compare native Que and Playwright Rust with the same observation checkpoints, use the [benchmark instructions in the source repository](https://github.com/singhpoo/Que/blob/main/benchmarks/rust/README.md).
+To compare native Que with Skyvern Rustwright, follow the [benchmark instructions](https://github.com/singhpoo/Que/blob/main/benchmarks/rustwright/README.md). The local workflows, form interruptions and concurrent sessions run without a model or an external benchmark archive.
 
 ### Recover from rejected form edits
 

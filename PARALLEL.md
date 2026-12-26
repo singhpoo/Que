@@ -2,6 +2,8 @@
 
 Run independent jobs in parallel. Keep decisions within a single job ordered. A worker owns one Chromium browser context, its tabs, references and any held batch. If a panel interrupts worker 0, worker 1 can still finish its work. One native process multiplexes commands over one browser connection.
 
+Start with a few workers and measure both throughput and tail latency. In a [local comparison with Rustwright](https://github.com/singhpoo/Que/blob/main/benchmarks/rustwright/README.md#concurrent-sessions), eight Que workers handled 1,709 immediate orders per second. Going to sixteen raised the median from 4.54 to 9.58 ms without increasing throughput. When each panel took 24 ms to appear, sixteen workers handled 1.91 times as many orders per second as eight. Choose the count for your application and machine.
+
 The [Node and TypeScript client](NODE.md) and [Python client](que.py) both use this protocol. Run `node examples/orders.mjs` for a two-worker example, or use the Python example below. Both clients accept `changes` and `metrics` options.
 
 ## Run the example
