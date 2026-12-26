@@ -4,7 +4,23 @@
 
 Both drivers talk to Chromium from Rust. [Rustwright](https://github.com/Skyvern-AI/rustwright/tree/ab065eca92660dd328564ed074b40d9540b5503d) has Playwright-style locators as well as a [native MCP server](https://github.com/Skyvern-AI/rustwright/blob/ab065eca92660dd328564ed074b40d9540b5503d/mcp/README.md) for agents. Que takes an ordered sequence and can pause it with the latest changes and delivery information. This comparison uses Skyvern's engine throughout. The [older playwright-rs study](../rust/README.md) used a different driver.
 
-## Choose the comparison that fits the caller
+## Release check
+
+We ran the same three workflows, six two-field form probes and six locator suites again with [Que d7d120f](https://github.com/singhpoo/Que/commit/d7d120f5ab8ae6703db0289d8368986b27e174a4) and the same Rustwright and Chromium binaries. Rustwright ran only in local scripts. No agent or model ran these tasks. The optional [`text ID details` read](../../CONTROLS.md#read-a-label-and-its-displayed-text-together) was unused. The [interactive report](../que-vs-rustwright.html#repeat) keeps this release separate from the original study below.
+
+| Scripted caller | Que | Rustwright | Matched successes |
+| --- | --- | --- | ---: |
+| One action at a time | Node · 72/72 · 5.04 s · 78,729 tokens · 528 calls | Native MCP · 72/72 · 19.06 s · 320,911 tokens · 552 calls | 72 |
+| Original locators | 630/630 · 41.43 s · 105,171 tokens | 587/630 · 54.12 s · 80,218 tokens | 587 |
+| Tuned locators | 630/630 · 50.36 s · 108,184 tokens | 630/630 · 62.19 s · 80,671 tokens | 630 |
+
+The grouped Que calls also passed 72/72 with 408 calls, 4.98 s and 78,609 tokens. All 96 form probes repeated the [original input sequences](#interruption-behavior). On 630 matched successes with tuned locators, Que took 50.36 s and Rustwright took 62.19 s. Rustwright’s targeted reads returned 25.4% fewer tokens than Que. The frame subsets scored 180/180 for Que and 174/180 for Rustwright before tuning, then 180/180 for Que and 180/180 for Rustwright.
+
+The workflow and locator rows measure different tasks and clients. Counts cover every eligible attempt. Time and text totals use only the successes common to both tools in that row. There was no model or billing. Run-to-run differences alone cannot isolate a change in driver speed.
+
+[Workflows](../published/d7d120f/rustwright-workflows.csv) · [Form probes](../published/d7d120f/rustwright-interruptions.csv) · [Script results](../published/d7d120f/rustwright-corpus.csv)
+
+## Original study with Que 6b2c3cc
 
 | Interface | Que | Rustwright |
 | --- | --- | --- |
@@ -81,6 +97,8 @@ The moving button caused 36 misses per original run. Six clicks landed on a mask
 ## Run the tests
 
 We used [Que 6b2c3cc](https://github.com/singhpoo/Que/commit/6b2c3cc70b75793e8facc9ddf73222b3da921f94), Rustwright core 0.3.3 and MCP 0.1.0 on Apple Silicon macOS with Node 24.22.1, Python 3.12.9 and Chromium headless shell 156.0.8078.4. The workflow and interruption fixtures live in this repository. The historical archive is separate. The browser wrapper requires a headless shell, uses a mock keychain and never falls back to desktop Chrome.
+
+For the release check, use Que `d7d120f` and follow the same workflow and form commands below. In the historical archive section, run only the `a` and `d` commands. Export with one `--default "$out/a"` and one `--guarded "$out/d"`. The two inputs use the original and conditional-center scripts respectively.
 
 Start at the Que repository root. Use fresh output paths and an absolute path to the shell. The commands build the MCP server and Python extension from the same source revision. The worker study and historical corpus use the Python extension.
 

@@ -17,8 +17,8 @@ LABELS = dict(zip(FIXTURES, ('MiniWoB++', 'Dynamic UI', 'Holdout seeds', 'WebGam
                              'Frame portal', 'Frame stress')))
 
 
-def rows(study):
-    with (ROOT / 'published' / ('rustwright-' + study + '.csv')).open(encoding='utf8') as f:
+def rows(study, folder=''):
+    with (ROOT / 'published' / folder / ('rustwright-' + study + '.csv')).open(encoding='utf8') as f:
         yield from csv.DictReader(f)
 
 
@@ -33,20 +33,25 @@ def summarize(pairs):
             *[v[ceil(.95 * len(v)) - 1] if v else None for v in times]]
 
 
-def check_scripts(data):
+def check_scripts(data, folder=''):
+    # The release check has a single repetition per script. Its
+    # guarded run keeps the default center click whenever that is clear.
+    profiles = {'default1', 'guarded1'} if folder else {'default1', 'default2', 'guarded1', 'guarded2'}
     trials = defaultdict(dict)
-    for r in rows('corpus'):
+    for r in rows('corpus', folder):
         suite, name, seed = r['suite'], r['task'], int(r['seed_or_round'])
         require(name in FIXTURES[suite].split() and seed in SEEDS[suite], 'Invalid fixture')
         require((r['eligible'] == '0') == (name == 'scroll-diagonal'), 'Eligibility error')
         profile = r['profile'] + r['run']
-        require(profile in ('default1', 'default2', 'guarded1', 'guarded2'), 'Unknown run')
-        require((r['explicit_center'] == '1') == (profile == 'guarded1'), 'Wrong script')
+        require(profile in profiles, 'Unknown run')
+        explicit = not folder and profile == 'guarded1'
+        require(r['explicit_center'] == str(int(explicit)), 'Wrong script')
         key = profile, suite, name, seed
         require(r['driver'] not in trials[key], 'Duplicate attempt')
         trials[key][r['driver']] = r
-    require(len(trials) == 4 * 633, 'Missing trials')
-    require(len(data) == 12, 'Missing report selections')
+    require(len(trials) == len(profiles) * 633, 'Missing trials')
+    require(set(data) == {p + '-' + m for p in profiles for m in ('direct', 'scoped', 'full')},
+            'Missing report selections')
     for (profile, suite, _, _), group in trials.items():
         expected = {'que' if m == 'v2' else 'rustwright-' + m for m in modes(suite)}
         require(set(group) == expected, 'Missing or unexpected driver')
@@ -67,10 +72,10 @@ def check_scripts(data):
                 {(s, t): v for s, t, *v in result['tasks']}, 'Task data mismatch')
 
 
-def check_workflows(html):
+def check_workflows(html, folder=''):
     seen = set(product(WORKFLOWS, range(1, 25), ARMS))
     totals = defaultdict(lambda: defaultdict(float))
-    for r in rows('workflows'):
+    for r in rows('workflows', folder):
         arm = r['driver']
         seen.remove((r['task'], int(r['round']), arm))
         require(r['passed'] == '1', 'Missing workflow receipt')
@@ -86,11 +91,18 @@ def check_workflows(html):
         require(f"{v['first_tokens']:,.0f}" in html, 'Incorrect initial count')
         require(f"{v['tokens']-v['first_tokens']:,.0f}" in html, 'Incorrect subsequent count')
     require(f"{totals['rustwright']['patched_tokens']:,.0f}" in html, 'Missing patch estimate')
+    if folder:
+        expected = []
+        for arm, label in zip(ARMS, ('Que', 'Que · grouped edits', 'Rustwright MCP')):
+            v = totals[arm]
+            expected.append([label, '72/72', f"{v['ms']/1000:.2f} s",
+                             f"{v['tokens']:,.0f}", f"{v['calls']:.0f}"])
+        verify_table(html, 'latest-workflows', expected)
 
 
-def check_interruptions():
+def check_interruptions(folder=''):
     seen = set(product(PROBES, range(1, 9), ('que', 'rustwright')))
-    for r in rows('interruptions'):
+    for r in rows('interruptions', folder):
         kind = r['task']
         seen.remove((kind, int(r['round']), r['driver']))
         que = r['driver'] == 'que'
@@ -175,16 +187,28 @@ def check_workers(html):
                            f'{q[0]/rw[0]:.2f}×', f'{q[1]:.2f} / {rw[1]:.2f}',
                            f'{q[2]:.2f} / {rw[2]:.2f}'])
             calls.append([label, *[f'{a:.2f} / {b:.2f}' for a, b in zip(*steps)]])
-        verify_worker_table(html, 'main' if study == 'parallel' else 'split', totals)
+        verify_table(html, 'workers-main' if study == 'parallel' else 'workers-split', totals)
         if study == 'split':
-            verify_worker_table(html, 'stages', calls)
+            verify_table(html, 'workers-stages', calls)
 
 
-def verify_worker_table(html, name, expected):
-    body, = re.findall(r'<table id="workers-' + name + r'">.*?<tbody>(.*?)</tbody>', html, re.S)
+def verify_table(html, name, expected):
+    body, = re.findall(r'<table id="' + name + r'">.*?<tbody>(.*?)</tbody>', html, re.S)
     actual = [[re.sub('<[^>]+>', '', v) for v in re.findall(r'<t[hd][^>]*>(.*?)</t[hd]>', row)]
               for row in re.findall(r'<tr[^>]*>(.*?)</tr>', body)]
-    require(actual == expected, 'Incorrect worker table ' + name)
+    require(actual == expected, 'Incorrect table ' + name)
+
+
+def check_release(html, data, folder):
+    check_scripts(data, folder)
+    check_workflows(html, folder)
+    check_interruptions(folder)
+    expected = []
+    for profile, label in [('default1', 'Original locators'), ('guarded1', 'Tuned locators')]:
+        n, q, rw, matched, qms, rms, qt, rt, *_ = data[profile + '-direct']['total']
+        expected.append([label, f'{q}/{n} / {rw}/{n}', str(matched),
+                         f'{qms/1000:.2f} s / {rms/1000:.2f} s', f'{qt:,} / {rt:,}'])
+    verify_table(html, 'latest-scripts', expected)
 
 
 def main():
@@ -193,12 +217,18 @@ def main():
     digest = b64encode(sha256(script.encode()).digest()).decode()
     require("'sha256-" + digest + "'" in html, 'Script hash mismatch')
     data = json.JSONDecoder().raw_decode(script.removeprefix('const data='))[0]
-    check_scripts(data)
-    check_workflows(html)
+    release = 'd7d120f'
+    prefix = release + '.'
+    more, = re.findall(r'<section id="repeat">(.*?)</section>', html, re.S)
+    base = html.replace(more, '')
+    check_scripts({k: v for k, v in data.items() if not k.startswith(prefix)})
+    extra = {k.removeprefix(prefix): v for k, v in data.items() if k.startswith(prefix)}
+    check_release(more, extra, release)
+    check_workflows(base)
     check_interruptions()
     check_tables()
     check_workers(html)
-    print('Verified 12 script comparisons, 216 workflows, 96 form probes, 432 table trials '
+    print('Verified 18 script comparisons, 432 workflows, 192 form probes, 432 table trials '
           'and 29,696 parallel transactions.')
 
 
