@@ -197,7 +197,7 @@ Que drives Chromium natively. An [optional adapter](ENGINES.md) uses Playwright 
 
 ## Is Que faster than Playwright?
 
-In the [Que and Playwright Rust comparison](benchmarks/README.md#que-and-playwright-rust), Que `abf05f3` passed 630 of 630 scripted trials and Playwright Rust passed 603 with targeted reads. Que finished first on 582 of the 603 shared passes and used **47.5% less total browser time**. Playwright returned **23.0% fewer observation tokens** with targeted reads. On the subset that used full snapshots, Que returned **81.2% fewer observation tokens**. The [downloadable report](benchmarks/que-rust-followup.html) includes per-test times, tokens and failures.
+In the [Que and Playwright Rust comparison](benchmarks/README.md#que-and-playwright-rust), Que `c8f5508` passed 630 of 630 scripted trials and Playwright Rust passed 607 with targeted reads. Que finished first on 583 of the 607 shared passes and used **46.5% less total browser time**. Playwright Rust returned **23.4% fewer observation tokens** with targeted reads. On the 447 shared passes with full snapshots, Que returned **81.2% fewer observation tokens**. The [downloadable report](benchmarks/que-rust-followup.html) includes per-test times, tokens and failures.
 
 In a [scripted benchmark](benchmarks/decisions/RESULTS.md#scripted-checks-on-the-same-final-binary), Que finished first in **40 of 40 paired trials**, using **45.7% less time** overall (127.277 s vs 234.192 s). Both drivers passed all 40. The workload repeated ten game scenarios four times, without model calls. [Other workloads](benchmarks/README.md#recorded-checks) varied. Playwright finished the public-page batch sooner.
 

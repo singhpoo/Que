@@ -6,17 +6,17 @@ The scripted benchmarks run on a common Chromium headless shell. They measure dr
 
 ## Que and Playwright Rust
 
-Download the [December 26 follow-up](que-rust-followup.html) and open it locally. Switch among six Que builds, change the Playwright read policy, filter 78 tests or export individual trials. Each revision has its own paired run. The [original report](que-vs-playwright-rust.html) retains the additional audit and diagnostic results.
+Download the [December 26 follow-up](que-rust-followup.html) and open it locally. Switch among seven Que builds, change the Playwright read policy, filter 78 tests or export individual trials. Each revision has its own paired run. The [original report](que-vs-playwright-rust.html) retains the additional audit and diagnostic results.
 
-With Que `abf05f3`, the default behavior passed all 630 trials. The token comparison depends on how much the script asks Playwright to return. Time and token totals below use only trials both drivers passed, within each policy.
+Que `c8f5508` passed all 630 scripted trials. The token comparison depends on how much the script asks Playwright to return. Time and token totals below use only trials both drivers passed within each policy.
 
 | Playwright read policy | Que passed | Rust passed | Que time | Rust time | Que observation tokens | Rust observation tokens |
 |---|---:|---:|---:|---:|---:|---:|
-| Targeted | 630/630 | 603/630 | 49.14 s | 93.62 s | 104,436 | 80,414 |
-| Scoped snapshot | 372/372 | 369/372 | 35.53 s | 65.11 s | 59,071 | 128,358 |
-| Full snapshot | 450/450 | 447/450 | 42.17 s | 75.12 s | 75,816 | 402,235 |
+| Targeted | 630/630 | 607/630 | 49.04 s | 91.63 s | 105,032 | 80,454 |
+| Scoped snapshot | 372/372 | 369/372 | 35.34 s | 65.02 s | 59,071 | 128,358 |
+| Full snapshot | 450/450 | 447/450 | 41.94 s | 74.65 s | 75,787 | 402,235 |
 
-The scoped and full runs cover fewer tasks. Que used its usual initial view and changes with dropdown previews off. The same Rust binding scored 602 to 605 of 630 across the six targeted runs. The largest source of misses was a scaled cross-site frame. See the [Rust comparison guide](rust/README.md) for the policies and the [interruption benchmark](ASYNC.md#modal-and-loading-dialog-follow-up) for the earlier dialog results.
+The scoped and full runs cover fewer tasks. Que used its usual initial view and changes with dropdown previews off. The same Rust binding scored 602 to 607 of 630 across the seven targeted runs. In this run a scaled cross-site frame accounted for 18 of its 23 misses. See the [Rust comparison guide](rust/README.md) for the policies and the [interruption benchmark](ASYNC.md#modal-and-loading-dialog-follow-up) for the earlier dialog results.
 
 ## Run locally
 
@@ -123,6 +123,32 @@ The [recorded comparison](published/native-menu.csv) of `2cf22b5` and `abf05f3` 
 | 16 | 640 | 0 | 626 | 640 | 640 | 384/384 |
 
 On the older build 21 other cases sent two inputs but stayed in Draft. The new build waited for the picker's trailing pointer release, bounded to 32 ms, without retrying Commit. All 1,792 initial views had identical structured rows and token counts. With previews off, the plain form used 28 initial observation tokens on both builds. Direct selection and Commit used another 26 tokens on both. These are medians across 112 matching trials per case.
+
+### Page-driven Back and recovery
+
+The [page history benchmark](page-back.mjs) runs nine local cases against two native builds. It checks a site's Back button, a jump over a history entry, a redirect, a deliberately opened blank page, a link to a blank page, a same-document move, a Back button that only updates the view, Que's own `back` command and a real previous page. Each worker gets a clean context per case. Rounds alternate between simultaneous identical cases and a mix of cases.
+
+From the repository root, set `FRAME_HEADLESS_SHELL` as above and run
+
+```sh
+base=$(mktemp -d)
+git archive abf05f3 | tar -x -C "$base"
+(cd "$base" && sh build.sh --locked)
+sh build.sh --locked
+node benchmarks/page-back.mjs history-8 "$base/bin/que" bin/que 10 8
+node benchmarks/page-back.mjs history-16 "$base/bin/que" bin/que 10 16
+```
+
+The [recorded results](published/page-history.csv) use `abf05f3` for `before` and `c8f5508` for `after`. A valid result requires the expected destination, a known input count, the appropriate hold for queued steps, a recovered page and a form still in Draft. Startup identification is measured separately. The older build had no startup flag.
+
+| Workers | Cases per build | Valid before | Valid after | Startup returns identified after | False flags after |
+|---:|---:|---:|---:|---:|---:|
+| 8 | 720 | 714 | 720 | 240/240 | 0/480 |
+| 16 | 1,440 | 1,430 | 1,440 | 480/480 | 0/960 |
+
+All 16 uncertain outcomes occurred on the older build. The harness inspected the page after every uncertain result without repeating the input. Both builds sent 4,080 mouse presses, 4,080 releases and 1,440 explicit history moves. Every form stayed in Draft. On the 720 returns to the startup page the median action took 21.64 ms before and 23.25 ms after. The median observation grew from four to eight tokens with the new history notice. The times include concurrent browser work on a shared host.
+
+The test explicitly chooses each recovery move. Que does not automatically traverse history after a click. See [the startup-page signal](../WORKFLOW.md#when-an-app-returns-to-the-startup-page) before using it in a controller.
 
 ### First page and travel forms
 
