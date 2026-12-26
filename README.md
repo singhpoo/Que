@@ -1,10 +1,101 @@
 # Que
 
-Que is a browser driver for AI agents. Send a short sequence of actions and get back the UI changes. When a new control, panel or dialog needs attention, Que pauses the sequence so the agent can inspect the change before the next action runs.
+Que is a browser driver for AI agents. **Send several actions in one call and get back what changed on the page.** Que runs the steps in order. When it detects a new interactive panel, control or dialog, it can pause before the next action so the agent can decide how to proceed.
 
-The native Rust executable drives Chromium over its debugging pipe. It keeps a rendered index inside the browser, returns changed rows after the initial view, and can run up to 16 independent sessions in one browser. A model, Node.js and Playwright are optional for the native driver.
+The native Rust driver connects directly to Chromium. It runs without Node.js, Playwright or a model service.
 
-[Writing tests](TESTING.md) · [Command reference](NATIVE.md) · [Async sessions](PARALLEL.md) · [Agent instructions](instructions.txt) · [Benchmarks](benchmarks/README.md)
+[Try it locally](#try-it-locally) · [Agent integration](#drive-que-from-an-agent) · [Writing tests](TESTING.md) · [Command reference](NATIVE.md) · [Async sessions](PARALLEL.md) · [Benchmarks](benchmarks/README.md)
+
+## How Que differs from Playwright
+
+In a Playwright script, the author chooses where to stop for review. Que can pause a running batch when the page reveals a new choice, even if the agent didn't anticipate it.
+
+Suppose an agent needs to change a customer's name to Taylor. Clicking **Edit** opens a panel with a **Name** field and a **Save** button.
+
+### Playwright
+
+With the [example form](examples/edit.agent) already open, a Playwright script can complete the edit and check the result.
+
+```js
+import assert from 'node:assert/strict';
+
+await page.getByRole('button', { name: 'Edit' }).click();
+await page.getByLabel('Name').fill('Taylor');
+await page.getByRole('button', { name: 'Save' }).click();
+assert.equal(await page.getByRole('status').innerText(), 'Saved Taylor');
+```
+
+Playwright [checks that Edit is actionable](https://playwright.dev/docs/actionability) and performs the click. The [`click()` promise](https://playwright.dev/docs/api/class-locator#locator-click) resolves to `undefined`, and the script proceeds to the fill. If the model needs to review the panel first, the caller must explicitly inspect the page and hand control back to the model.
+
+### Que
+
+The model can send the same four steps as one batch.
+
+```text
+click Edit;fill Name "Taylor";click Save;expect status "Saved Taylor"
+```
+
+Que detects the new panel after the first click and returns the changed rows.
+
+```text
++1 button focus:Edit
++2 panel:Edit customer
++3@2 textbox:Name
++4@2 button:Save
+PAUSE new_ui sent=true remaining=3
+```
+
+**The name is still empty.** `sent=true` means Que already dispatched the Edit click. `remaining=3` means the fill, Save click and verification are still pending. Even an expected panel can trigger this pause.
+
+<details>
+<summary>Inspect the panel without continuing</summary>
+
+Send these commands one at a time.
+
+```text
+find role panel name "Edit customer"
+get Name
+```
+
+The first query finds panel 2. The second confirms that field 3 belongs to that panel, is editable and has an empty value. Each reply ends with `PAUSE held sent=false remaining=3`.
+
+</details>
+
+<details>
+<summary>Resume the edit and verify the save</summary>
+
+Send `resume` on its own. Que rechecks the page before continuing. On the example form, the remaining steps produce this reply.
+
+```text
++1 button:Edit
++3@2 textbox focus value="Taylor":Name
++3@2 textbox value="Taylor":Name
++4@2 button focus:Save
++5@2 status:Saved Taylor
+DONE
+```
+
+The final `expect` checks the application's visible confirmation.
+
+</details>
+
+<details>
+<summary>Cancel the pending steps and change the plan</summary>
+
+If the panel asks for extra confirmation or shows the wrong customer, send `cancel` on its own. Que discards the remaining steps and returns `DONE`. Completed actions stay in effect. On this form, a subsequent `full` shows the panel still open and the field still empty.
+
+```text
+d1 v2
+1 button focus:Edit
+2 panel:Edit customer
+3@2 textbox:Name
+4@2 button:Save
+DONE
+```
+
+The agent can now send a new batch from the current page.
+
+</details>
 
 ## Try it locally
 
@@ -19,22 +110,7 @@ export CHROMIUM_PATH="/absolute/path/to/chrome-headless-shell"
 bin/que --agent --offline --script examples/edit.agent
 ```
 
-The [script](examples/edit.agent) loads a local form and sends four steps.
-
-```text
-click Edit
-fill Name "Taylor"
-click Save
-expect status "Saved Taylor"
-```
-
-After the first click, the reply includes the new panel, field and Save button, followed by
-
-```text
-PAUSE new_ui sent=true remaining=3
-```
-
-The field is still empty. Inspect the panel and field, then continue by entering these lines one at a time.
+The [script](examples/edit.agent) opens the offline form and runs the batch above. At `PAUSE new_ui`, enter these lines one at a time.
 
 ```text
 find role panel name "Edit customer"
@@ -43,14 +119,63 @@ resume
 quit
 ```
 
-The successful result includes `status:Saved Taylor` and ends with `DONE`. Use `cancel` to discard a pending batch. Canceling leaves completed actions in effect.
+To try the other branch, rerun the script and enter `cancel`, `full` and `quit` on separate lines.
 
 ## Drive Que from an agent
 
-- Give the model [the command vocabulary](instructions.txt) once. Keep `bin/que --agent` open and send one UTF-8 batch per line. Read through `DONE`, `PAUSE` or `ERROR` before sending more work.
-- Start with `open URL`. Follow-up actions return changes. Use `open URL dom brief` for an early, sampled view of a known page, `find role button name Submit wait 3000` for a targeted read, and `full` to rebuild the ordered view.
-- Verify a consequential action against a specific receipt. Que can detect changes in the current document and preview top-level changes while working inside a child frame. Delayed events can still arrive after an action returns. Avoid replaying uncertain input.
-- For independent tasks, use `bin/que --agent --workers 4` with [JSON lines](PARALLEL.md) or `from que import AsyncBrowser` in Python 3.11+. The [parallel order example](examples/parallel_orders.py) verifies an approval and a cancellation in isolated contexts.
+The host application runs the model loop. Give the model the [command vocabulary](instructions.txt) once and expose a tool that sends a batch to a persistent process.
+
+```sh
+bin/que --agent
+```
+
+Write one UTF-8 line to stdin per batch, separating commands with `;`. Read stdout through `DONE`, `PAUSE` or `ERROR` and pass the reply back to the model. A [script file](examples/edit.agent) can also put each command on its own line.
+
+1. **Observe.** Send `open URL` for the initial view. On a known page, `open URL dom brief` waits for DOMContentLoaded and samples up to 32 rows.
+2. **Plan.** Use a unique control name or its numeric ID. Send just `click Edit` on an unfamiliar page, or batch the steps you can predict.
+3. **Inspect.** Que checks for changes between actions. Routine changes accumulate in the reply. On a pause, inspect the new controls and check which inputs already ran.
+4. **Decide.** For a new panel, send `resume` or `cancel`. A native dialog needs an explicit `accept` or `dismiss`. See the [interruption policy](NATIVE.md#interruption-policy) for other cases.
+5. **Verify.** Use a specific confirmation such as `expect status "Saved Taylor"`. Que checks for changes for a limited time, so delayed UI can arrive after an action returns. If the outcome of a write is uncertain, check the application before taking further action.
+
+### What the agent sees
+
+Que keeps an index of rendered text, roles, names and control state inside Chromium. On the example form, sending the `open` command alone returns the initial view.
+
+```text
+d1 v1
+1 button:Edit
+DONE
+```
+
+Subsequent replies normally contain only changes. A `+` adds or updates a row, and a `-` removes it. In `+3@2 textbox:Name`, field 3 belongs to panel 2. A new `dN vN` header replaces the previous view. Keep IDs and changes separate for each document, tab and frame. While working in a [child frame](NATIVE.md#tabs-and-frames), the agent can also receive a `MAIN` preview of changes in the top-level page.
+
+| Command | What the agent receives |
+|---|---|
+| `observe` | Outstanding changes in the current view |
+| `full` | A fresh ordered view, with a viewport fallback for very large pages |
+| `find role button name Save wait 3000` | Matching controls, waiting up to three seconds for a hit |
+| `get 3` | The field's value, state and position |
+| `image` or `image 3` | A screenshot of the viewport or a crop of the field |
+| `frames` or `tabs` | Available frames or browser tabs |
+
+## Architecture
+
+| Capability | Playwright library | Que |
+|---|---|---|
+| Driver | TypeScript and Node.js | Rust with a direct Chrome DevTools Protocol connection |
+| Agent input | Code or tools provided by the caller | Short commands grouped into batches |
+| Page observation | Locators, snapshots, events and screenshots on request | Initial view, then changed rows from a persistent index and screenshots on request |
+| Decisions during a sequence | The caller programs where to branch or hand control to a model | The driver holds pending steps and reports why it paused |
+| Concurrency | Independent browser contexts | Up to 16 workers with independent contexts in one browser |
+| Cross-site iframes | Frame locators | Explicit frame selection and top-level change previews in Chromium |
+| Browser support | Chromium, Firefox and WebKit | Native Chromium driver and an [optional Firefox and WebKit adapter](ENGINES.md) |
+
+## Where Que can save time and tokens
+
+- **Fewer model calls.** Predictable steps can finish in one call. A pause gives the model a decision point when new controls appear.
+- **Smaller observations.** The agent can read changed rows, query one field or request a cropped image without repeatedly sending the whole page to the model.
+- **Less repeated work.** The Rust process keeps the browser connection open. The [in-page reader](NATIVE.md#how-que-observes-changes) caches unchanged subtrees and checks live form values.
+- **Parallel jobs.** A pause in one worker leaves other workers free to continue. Use `bin/que --agent --workers 4` with [JSON lines](PARALLEL.md) or `from que import AsyncBrowser` in Python 3.11+. The [parallel order example](examples/parallel_orders.py) approves an order in one context and leaves it in draft in the other.
 
 ## Run checks
 
