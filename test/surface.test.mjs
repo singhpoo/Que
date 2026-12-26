@@ -3,12 +3,16 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 
+async function surfaceSource() {
+  if (!process.env.CHROMIUM_PATH) throw Error('Set CHROMIUM_PATH to the isolated shell')
+  const read = (name) => readFile(new URL('../src/' + name, import.meta.url), 'utf8')
+  return (await read('surface.js')).replace('/* SEMANTICS */', await read('semantic.js'))
+}
+
 // Force a DOM change in the exact gap between a read and an unsent click.
 // Integration tests exercise actual CDP input. These probes never dispatch.
 test('a fresh hit test on a busy page rejects changed geometry, replacement and a blocked target', async () => {
-  if (!process.env.CHROMIUM_PATH) throw Error('Set CHROMIUM_PATH to the isolated shell')
-  const read = (name) => readFile(new URL('../src/' + name, import.meta.url), 'utf8')
-  const source = (await read('surface.js')).replace('/* SEMANTICS */', await read('semantic.js'))
+  const source = await surfaceSource()
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
   try {
     const page = await browser.newPage({ offline: true })
@@ -48,6 +52,81 @@ test('a fresh hit test on a busy page rejects changed geometry, replacement and 
       assert.equal(result.receipt, 'idle')
       if (!reason) assert.ok(result.answer.x > 0 && result.answer.y > 0)
       if (event === 'dialog') assert.equal(result.answer.modal, true)
+    }
+  } finally {
+    await browser.close()
+  }
+})
+
+test('a native edit can pass a background mutation only when the indexed view and target survive', async () => {
+  const source = await surfaceSource()
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
+  try {
+    const page = await browser.newPage({ offline: true })
+    for (const event of [
+      'spinner', 'day', 'slider', 'hidden-option', 'target', 'new-panel', 'text', 'replace',
+      'disable', 'overlay', 'modal', 'locked', 'partial', 'changed-date', 'unseen-choice',
+      'other-field', 'next-mutation',
+    ]) {
+      await page.goto('data:text/html,' + encodeURIComponent(`
+        <select id=trip aria-label=Trip><option>Day</option><option>Night</option></select>
+        <input id=day aria-label=Date type=date min="2027-04-01">
+        <input id=slider aria-label=Score type=range min=1 max=9 value=2>
+        <aside id=notice aria-label=Review hidden><button>Confirm</button></aside>
+        <span id=price>Original</span><div aria-hidden=true id=spinner>Loading</div>
+        <div hidden id=cover style="position:fixed;inset:0;background:#fff"></div>`))
+      await page.addScriptTag({ content: source })
+      const result = await page.evaluate(async (event) => {
+        const trip = document.querySelector('#trip')
+        const date = document.querySelector('#day')
+        const calls = []
+        for (const type of ['input', 'change'])
+          document.addEventListener(type, (e) => calls.push([e.target.id, e.type]))
+        const initial = await surface.take(true, 0, event === 'partial')
+        const id = (name) => initial.rows.find((r) => r.name === name).id
+        const step = ['day', 'changed-date'].includes(event)
+          ? { kind: 'fill', ref: id('Date'), text: '2027-04-08' }
+          : event === 'slider' ? { kind: 'set', ref: id('Score'), text: '8' }
+          : { kind: 'select', ref: id('Trip'), text: 'Night' }
+        document.querySelector('#spinner').dataset.tick = '1'
+        if (event === 'target') trip.dataset.tick = '2'
+        if (event === 'other-field') date.value = '2027-04-09'
+        if (event === 'next-mutation') queueMicrotask(() => {
+          document.querySelector('#price').textContent = 'Revised'
+        })
+        if (event === 'hidden-option') trip.options[1].value = 'different'
+        if (event === 'unseen-choice') trip.options[1].disabled = true
+        if (event === 'changed-date') date.min = '2028-01-01'
+        if (event === 'new-panel') document.querySelector('#notice').hidden = false
+        if (event === 'text') document.querySelector('#price').textContent = 'Revised'
+        if (event === 'replace') trip.replaceWith(trip.cloneNode(true))
+        if (event === 'disable') trip.disabled = true
+        if (event === 'overlay') document.querySelector('#cover').hidden = false
+        if (event === 'modal') {
+          const modal = document.createElement('dialog')
+          modal.textContent = 'Review'
+          document.body.append(modal)
+          modal.showModal()
+        }
+        const check = await surface.edit(step, event === 'locked' ? null : initial.high)
+        const patch = check.patch ?? await surface.take(false, 0, null, initial.high)
+        return { check, calls, changed: patch?.put?.map((r) => r.name) }
+      }, event)
+      const edited = { spinner: 'trip', day: 'day', slider: 'slider' }[event]
+      if (edited) {
+        assert.equal(result.check.mode, 'ready', event)
+        assert.deepEqual(result.calls, [[edited, 'input'], [edited, 'change']], event)
+        assert(!result.check.patch, event)
+      } else {
+        assert.deepEqual(result.calls, [], event)
+        assert(['state_changed', 'occluded', 'stale_ref'].includes(result.check.mode), event)
+      }
+      if (event === 'new-panel' || event === 'text') {
+        assert(result.check.patch, event)
+        assert(result.changed.includes(event === 'text' ? 'Revised' : 'Confirm'), event)
+      }
+      if (event === 'other-field') assert(result.changed.includes('Date'))
+      if (event === 'next-mutation') assert(result.changed.includes('Revised'))
     }
   } finally {
     await browser.close()

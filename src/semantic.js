@@ -155,12 +155,30 @@ function prepare(s) {
   guard = new Set(candidates())
   return s.kind === 'date' && e.matches('.hasDatepicker') ? 'calendar' : 'ready'
 }
+// A ticker outside the target can mark the document dirty between the
+// host's observation and the first validation. No input has been sent.
+async function recheckEdit(s, floor) {
+  const e = live.get(s.ref)
+  if (refresh || windowed || pickerRelease || !e || dirty.has(e) ||
+      e.matches('.hasDatepicker') ||
+      !(temporal(e) || e.matches('select:not([multiple]),input[type=range]'))) {
+    return {mode:'state_changed'}
+  }
+  const patch = await take(false, 0, null, floor)
+  if (patch || live.get(s.ref) !== e) return {mode:'state_changed', patch}
+  // No floor on the second validation. Any further mutation must stop.
+  return edit(s)
+}
 // Run validation and one native edit together. Never schedule a second
 // control here. A calendar or autocomplete needs trusted browser input
 // from the driver before its menu can be examined.
-async function edit(s) {
+async function edit(s, floor) {
   const mode = prepare(s)
-  if (mode !== 'ready' || s.kind === 'choose') return {mode}
+  if (mode !== 'ready' || s.kind === 'choose') {
+    if (mode === 'state_changed' && floor != null && s.kind !== 'choose')
+      return recheckEdit(s, floor)
+    return {mode}
+  }
   const issue = await semantic(s)
   if (issue === 'value_out_of_range') {
     const e = live.get(s.ref)

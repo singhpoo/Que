@@ -105,6 +105,8 @@ click Edit;expect-ui panel "Edit customer";expect-ui textbox Name enabled;expect
 
 ## Busy pages and rebuilt controls
 
+For a native single-select, date, time or slider edit, a page mutation can land after the last observation and before validation. In a complete main-page view, Que can check the change in Chromium before sending the edit. A hidden animation that leaves the indexed view unchanged can pass this check. A changed target, visible patch, partial view, pending field verification or second mutation still stops the fast path. A patch goes back to the host before any input. Que never repeats an edit that has already been sent.
+
 If a live timer invalidates the check of a reference click before dispatch, Que can read the change and hit-test the same element in one renderer turn. It verifies the indexed target, document, bounds, visibility and center hit before sending the normal browser input. An overlay, new control or replaced target can still stop the click.
 
 By default, a toolbar that rebuilds its buttons gets fresh references and can interrupt the next action. `click 12 allow-remounts` permits a preflight change only when the target survives and all replaced rows are unfocused buttons with identical indexed data, parents and order apart from their IDs. The old IDs still expire. The delta still reaches the caller. It never authorizes a replacement target, modified label, held modifier, partial view, child frame or post-click transition.

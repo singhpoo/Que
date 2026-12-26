@@ -1176,7 +1176,21 @@ impl Tab {
                 let mut sent = true;
                 let mut limits = V::Null;
                 {
-                    let mut prepared = self.eval(c, &format!("surface.edit({step})"), true).await?;
+                    let allow_check = self.frame.is_none()
+                        && !self.controls.has_held_input()
+                        && kind != "choose"
+                        && !step["verify_fields"].is_array()
+                        && !self.view.viewport
+                        && self.view.brief.is_none()
+                        && self.view.folded.is_empty();
+                    // Only a clean main-document preflight may consume a no-op
+                    // mutation. A nonempty patch returns here before any edit.
+                    let request = if allow_check {
+                        format!("surface.edit({step},{})", c.next_ref.unwrap_or(0))
+                    } else {
+                        format!("surface.edit({step})")
+                    };
+                    let mut prepared = self.eval(c, &request, true).await?;
                     let mode = prepared["mode"].take();
                     if mode == "ready" || mode == "calendar" {
                         native_edit = mode == "ready" && kind != "choose";
@@ -1211,6 +1225,14 @@ impl Tab {
                         {
                             sent = false;
                         }
+                    } else if prepared["patch"].is_object() {
+                        let mut before =
+                            self.apply(c, prepared["patch"].take(), ReadMode::Changes, false)?;
+                        if before["reason"].is_null() {
+                            before["reason"] = json!("state_changed");
+                        }
+                        before["dispatched"] = json!(false);
+                        return Ok(before);
                     } else {
                         sent = false;
                         issue = mode;

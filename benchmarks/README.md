@@ -4,6 +4,32 @@
 
 The scripted benchmarks run on a common Chromium headless shell. They measure driver behavior, task completion and observation volume. Model reasoning and generation time are outside those measurements. The separate [decision benchmark](decisions/README.md) gives an independent agent a fresh browser and an unfamiliar goal. It records the actual command and observation sequence for each driver.
 
+## Native edits during background updates
+
+[Run the study](native-preflight.mjs) · [144 measurements](published/native-preflight.csv) · [Control source](https://github.com/singhpoo/Que/tree/2f41a0c17a8db858238058a6d14244cef373dd9f)
+
+An animation updates an attribute on a hidden element every four milliseconds. A worker alternates between two choices in a native dropdown. Que can now check a pending mutation in Chromium and validate the same field again if the view is unchanged. A real change still interrupts the batch. The [focused tests](../test/surface.test.mjs) force a replacement, an option edit, a modal, a changed price and other transitions between observation and validation.
+
+| Workers | Hidden animation · completed before / after | Confirmed edits per second before / after | Quiet page · confirmed edits per second before / after |
+| ---: | ---: | ---: | ---: |
+| 1 | 1,836 / 1,920 | 1,979 / 2,025 | 2,053 / 2,067 |
+| 8 | 13,844 / 15,360 | 6,656 / 7,571 | 7,304 / 7,394 |
+| 16 | 24,887 / 30,720 | 5,946 / 6,997 | 7,265 / 7,180 |
+
+With the animation, completed edits rose from 40,567 to 48,000 across 48,000 attempts per build. Both completed 48,000 on the quiet page. At sixteen workers, the updated build delivered 17.7% more edits per second with the animation and 1.2% fewer on the quiet page. The benchmark counts a pause as a missed attempt, cancels the held action and checks both input and change events on the page. A paused attempt is allowed only if no input was sent and the observation stayed unchanged.
+
+We ran three sets of four alternating pairs using the same Chromium headless shell on Apple Silicon. Each worker attempted 160 selections per pair and page type. The timer covers the worker loops including cancellation. It excludes setup, navigation and final verification. Rates divide total confirmed edits by total elapsed seconds. These are local scripted checks without a language model. To repeat them, set `CHROMIUM_PATH` to the [isolated wrapper](isolated-shell.sh), set `FRAME_HEADLESS_SHELL` to the headless shell executable and run the following commands at the repository root with two release binaries.
+
+```sh
+mkdir -p benchmarks/runs
+for run in 1 2 3
+do
+  node benchmarks/native-preflight.mjs "benchmarks/runs/edits-$run.csv" "$BASELINE" "$CANDIDATE" 160
+done
+```
+
+Each output file contains one set of four pairs. The published CSV adds a `run` column.
+
 ## Que and Playwright Rust
 
 View the [comparison charts](https://singhpoo.github.io/Que/compare/#benchmarks) or [download the 630 trials as CSV](https://singhpoo.github.io/Que/compare/que-c8f5508.csv) for Que `c8f5508`. Each row covers one trial. Blank fields mean the read policy did not run. [Check the totals](https://singhpoo.github.io/Que/compare/#trial-data) using only the rows both drivers passed for that policy.
