@@ -153,6 +153,8 @@ export class QueView {
     const facts = {}
     if (reply.startupBlank) facts.startupBlank = true
     if (reply.unconfirmedRef !== undefined) facts.unconfirmedRef = reply.unconfirmedRef
+    if (reply.reason === 'value_out_of_range' && reply.dispatched === false && reply.limits)
+      facts.limits = reply.limits
     if (reply.reason === 'occluded' && reply.dispatched === false) {
       const { step, command } = reply.at ?? {}
       const target = reply.blocker?.target ?? reply.at?.target

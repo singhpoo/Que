@@ -194,6 +194,28 @@
   function temporal(e) {
     return e.localName === 'input' && /^(date|time|month|week|datetime-local)$/.test(e.type)
   }
+  // Explicit reads and refused edits only. The input parser rejects malformed
+  // markup. Never copy arbitrary attribute text into a browser observation.
+  function fieldLimits(e) {
+    if (e?.localName !== 'input' || !(temporal(e) || e.type === 'range' || e.type === 'number') ||
+        !(e.hasAttribute('min') || e.hasAttribute('max') || e.hasAttribute('step'))) return
+    const probe = e.ownerDocument.createElement('input')
+    const numeric = e.type === 'range' || e.type === 'number'
+    const values = {}
+    for (const key of ['min', 'max', 'step']) {
+      const value = e.getAttribute(key)
+      if (!value || value.length > 48) continue
+      if (key === 'step' && value.toLowerCase() === 'any') {
+        values.step = 'any'
+        continue
+      }
+      probe.type = numeric || key === 'step' ? 'number' : e.type
+      probe.value = value
+      if (Number.isFinite(probe.valueAsNumber) && (key !== 'step' || probe.valueAsNumber > 0))
+        values[key] = probe.value
+    }
+    if (Object.keys(values).length) return values
+  }
   function captionText(e, skip) {
     if (!skip && !e.querySelector('[aria-hidden=true]')) return e.innerText
     // A switch can contain a decorative ON/OFF marker. A wrapping label's
@@ -595,6 +617,7 @@
     return {
       ...n,
       nearbyLabel: nearbyLabel(n, e),
+      limits: n.masked ? undefined : fieldLimits(e),
       // Preserve the DOM value on explicit get and find-details reads.
       ...(nativeMenu(e) ? { value: tidy(e.value), selectedLabel: n.value } : {}),
       visible: visible(e),

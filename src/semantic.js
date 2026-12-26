@@ -161,7 +161,13 @@ function prepare(s) {
 async function edit(s) {
   const mode = prepare(s)
   if (mode !== 'ready' || s.kind === 'choose') return {mode}
-  return {mode, issue:await semantic(s)}
+  const issue = await semantic(s)
+  if (issue === 'value_out_of_range') {
+    const e = live.get(s.ref)
+    const limits = fieldLimits(e)
+    if (limits) return {mode, issue, limits:{target:s.ref, inputType:e.type, ...limits}}
+  }
+  return {mode, issue}
 }
 async function until(find, ms = 1200) {
   const deadline = performance.now() + ms

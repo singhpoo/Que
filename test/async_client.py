@@ -17,6 +17,26 @@ def page(body):
 
 
 class Client(unittest.IsolatedAsyncioTestCase):
+    async def test_rejected_edit_limits_stay_with_the_paused_worker(self):
+        async with AsyncBrowser(2, offline=True) as browser:
+            for worker, start in enumerate(("2027-04-01", "2028-04-01")):
+                result = await browser.run(worker, page(
+                    f'<input type=date aria-label=Departure min="{start}"><button>Submit</button>'))
+                self.assertEqual(result["status"], "DONE")
+            a, b = await asyncio.gather(*(
+                browser.run(w, "form Departure 2027-06-08;click Submit") for w in range(2)))
+            self.assertEqual(a["status"], "DONE")
+            self.assertEqual(a["sentInputs"], 2)
+            self.assertNotIn("limits", a)
+            self.assertEqual(b["status"], "PAUSE")
+            self.assertEqual(b["reason"], "value_out_of_range")
+            self.assertEqual(b["limits"]["min"], "2028-04-01")
+            self.assertEqual(b["limits"]["inputType"], "date")
+            self.assertFalse(b["dispatched"])
+            self.assertEqual((b["sentInputs"], b["remaining"]), (0, 2))
+            self.assertNotIn("limits", await browser.run(1, "cancel"))
+            self.assertNotIn("limits", await browser.run(1, "reset"))
+
     async def test_compact_table_refs_survive_reset_and_stay_distinct(self):
         with self.assertRaises(ValueError):
             AsyncBrowser(compact_tables=1)

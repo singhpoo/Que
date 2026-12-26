@@ -49,6 +49,19 @@ Append `wait ms` after any `details` to wait for a hit, including the requested 
 
 Read any `QUERY` line even on `PAUSE new_ui`. A satisfied read is consumed. If a different control interrupted the wait before a match, the pending steps still include the wait. Inspect the changes before resuming. A timeout yields `effect_timeout`.
 
+### Inspect dates and numeric bounds
+
+On native Chromium, `get ID` and `find … details` include `limits` when a date, month, week, time, local date and time, number or range input declares valid `min`, `max` or `step` attributes. Values are strings. Que omits missing and invalid attributes. A page can enforce additional rules. If the page changes the limits without changing the displayed value, request another explicit read.
+
+When native validation rejects an out-of-range date, time or slider edit, Que can return the limits from that same check. For example, a request to fill March 31 on field 7 can return
+
+```text
+LIMITS {"inputType":"date","max":"2027-05-01","min":"2027-04-01","target":7}
+PAUSE value_out_of_range sent=false remaining=2
+```
+
+In worker mode, read `reply.limits`. Only the rejected step is known to be unsent. Check `sentInputs` for earlier actions and `remaining` for the held plan. Verify that the intended date fits the current form before continuing. Never silently choose a different date or repeat a submitted action. The [offline flight example](examples/flight-form.mjs) demonstrates this check.
+
 ### Group reads in one observation
 
 ```text

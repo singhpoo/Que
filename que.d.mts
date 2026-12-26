@@ -62,7 +62,15 @@ export interface Change {
   viewport?: boolean
 }
 
+/** Declared bounds and step of a native date, time, number or range input. */
+export interface FieldLimits {
+  min?: string
+  max?: string
+  step?: string
+}
+
 export interface Control extends Row {
+  limits?: FieldLimits
   /** Visible preceding label in a single-field group. This is not an associated label. */
   nearbyLabel?: string
   /** Displayed dropdown label on an explicit get or find-details read. */
@@ -197,6 +205,8 @@ export interface Reply<T = Query> extends Packet {
   queries: T[]
   query?: T
   blocker?: Blocker
+  /** Bounds at the rejected native edit. A later read may have different bounds. */
+  limits?: FieldLimits & { target: number; inputType: NonNullable<Row['inputType']> | 'range' | 'number' }
   unconfirmedRef?: number
 }
 

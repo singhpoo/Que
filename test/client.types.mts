@@ -58,7 +58,9 @@ export async function review(q: Que) {
   await q.find(0, { enabled: 'true' })
   const match: Control | undefined = controls.query?.hits[0]
   const nearby: string | undefined = match?.nearbyLabel
-  void nearby
+  const earliest: string | undefined = match?.limits?.min
+  const refusedTarget: number | undefined = controls.limits?.target
+  void [nearby, earliest, refusedTarget]
   const expected: ExpectedUI[] = [
     { role: 'panel', name: 'Review' },
     { role: 'button', name: 'Accept', enabled: true },

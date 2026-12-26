@@ -1,5 +1,5 @@
 // Run with CHROMIUM_PATH set to a Chromium headless shell.
-// Two intentionally bad proposals show what to return to the decision maker.
+// Rejected proposals show what to return to the decision maker.
 // The requested label and ISO date come from the task, never from a guess.
 import assert from 'node:assert/strict'
 import { withQue } from '../que.mjs'
@@ -13,7 +13,7 @@ const html = `<!doctype html>
     <option disabled>Waitlisted</option>
   </select>
   <details><summary>Travel dates</summary>
-    <input id="depart" aria-label="Departure" type="date">
+    <input id="depart" aria-label="Departure" type="date" min="2027-04-01" max="2027-05-01">
   </details>
   <button id="preview">Preview</button><output id="receipt">Draft</output>
   <script>
@@ -44,7 +44,7 @@ await withQue({ offline: true, changes: true }, async q => {
     assert.equal(reply.sentInputs, 0)
     assert.equal(reply.remaining, 2)
     assert.equal(row('Draft').role, 'status')
-    console.log(reason, reply.query?.options ?? 'Use a verified YYYY-MM-DD date')
+    console.log(reason, reply.query?.options ?? reply.limits ?? 'Use a verified YYYY-MM-DD date')
     return reply
   }
 
@@ -75,6 +75,13 @@ await withQue({ offline: true, changes: true }, async q => {
   const date = row('Departure')
   assert.equal(date.inputType, 'date')
   await reject(`fill ${date.id} "04/16/2027"`, 'invalid_date')
+  apply(await q.done(0, 'cancel'))
+  const outside = await reject(`fill ${date.id} 2027-03-31`, 'value_out_of_range')
+  const { limits } = JSON.parse(view.feedback(outside))
+  assert.equal(limits.target, date.id)
+  assert.equal(limits.inputType, 'date')
+  // Compare the known ISO date. Never substitute a different travel date.
+  assert(limits.min <= request.departure && request.departure <= limits.max)
   apply(await q.done(0, 'cancel'))
   const edited = apply(await q.fill(0, date.id, request.departure))
   assert.equal(edited.status, 'DONE')

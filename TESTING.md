@@ -117,7 +117,7 @@ node examples/appointments.mjs
 node examples/flight-form.mjs
 ```
 
-The [appointment test](examples/appointments.mjs) catches an option list changing in place. The [flight test](examples/flight-form.mjs) intentionally tries a site’s internal code and a non-ISO date. Each rejection should leave two pending commands and zero delivered inputs. After canceling those batches, the example verifies the requested label and date, then checks that the local preview ran exactly once. It uses interactive mode because strict mode records an expected rejection as a test failure.
+The [appointment test](examples/appointments.mjs) catches an option list changing in place. The [flight test](examples/flight-form.mjs) tries a site’s internal code, a non-ISO date and a date outside the permitted window. Each rejection should leave two pending commands and zero delivered inputs. The example inspects the limits, verifies the requested label and date, then checks that the local preview ran exactly once. It uses interactive mode because strict mode records an expected rejection as a test failure.
 
 ## Test a predictable screen
 

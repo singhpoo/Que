@@ -483,6 +483,7 @@ fn compact(v: &V, compact_tables: bool) -> String {
     for (k, prefix) in [
         ("query", "QUERY "),
         ("blocker", "BLOCKER "),
+        ("limits", "LIMITS "),
         ("unconfirmed", "UNCONFIRMED "),
         ("url", "url "),
         ("title", "title "),
@@ -680,6 +681,7 @@ impl Agent {
         let mut location = (1, first.to_owned(), V::Null);
         let mut mismatch = None;
         let mut unconfirmed = None;
+        let mut limits = None;
         let mut receipt = None;
         let replacing = first == "replan";
         let resuming = first == "resume" || replacing;
@@ -1162,6 +1164,9 @@ impl Agent {
                 }
             }
             let blocked = input && r["dispatched"] == false && r["alreadySet"] != true;
+            if blocked && r["reason"] == "value_out_of_range" && r["limits"].is_object() {
+                limits = Some(r["limits"].clone());
+            }
             if r["unconfirmed"].is_u64() || r["reason"] == "value_unconfirmed" {
                 self.cancel_only = true;
                 unconfirmed = r["unconfirmed"].as_u64();
@@ -1273,6 +1278,9 @@ impl Agent {
         }
         if let Some(reference) = unconfirmed {
             reply["unconfirmedRef"] = json!(reference);
+        }
+        if let Some(values) = limits {
+            reply["limits"] = values;
         }
         if let Some(candidate) = receipt
             && status == "DONE"

@@ -1174,6 +1174,7 @@ impl Tab {
                 let issue;
                 let mut native_edit = false;
                 let mut sent = true;
+                let mut limits = V::Null;
                 {
                     let mut prepared = self.eval(c, &format!("surface.edit({step})"), true).await?;
                     let mode = prepared["mode"].take();
@@ -1181,6 +1182,9 @@ impl Tab {
                         native_edit = mode == "ready" && kind != "choose";
                         if native_edit {
                             issue = prepared["issue"].take();
+                            if issue == "value_out_of_range" {
+                                limits = prepared["limits"].take();
+                            }
                         } else {
                             let mut action = step.clone();
                             action["kind"] = json!(if kind == "choose" { "fill" } else { "click" });
@@ -1231,6 +1235,9 @@ impl Tab {
                 }
                 if issue.is_string() && out["reason"].is_null() {
                     out["reason"] = issue
+                }
+                if !sent && limits.is_object() && out["reason"] == "value_out_of_range" {
+                    out["limits"] = limits;
                 }
                 out["dispatched"] = json!(sent);
                 Ok(out)
